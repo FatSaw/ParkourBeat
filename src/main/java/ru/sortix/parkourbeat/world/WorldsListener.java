@@ -11,6 +11,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerAdvancementDoneEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.event.world.PortalCreateEvent;
 import org.bukkit.event.world.WorldInitEvent;
@@ -47,18 +48,36 @@ public class WorldsListener implements Listener {
 
     @EventHandler
     private void on(PlayerChangedWorldEvent event) {
-        World fromWorld = event.getFrom();
-        if (fromWorld.getPlayerCount() <= 0) {
-            Level level = this.levelsManager.getLoadedLevel(fromWorld);
-            if (level != null) {
-                boolean saveChunks = false;
-                this.levelsManager.unloadLevelAsync(level.getUniqueId(), saveChunks).thenAccept(success -> {
-                    if (!success) {
-                        this.logger.warning("Не удалось выгрузить мир уровня " + level.getUniqueId());
-                    }
-                });
+        this.unloadLevelIfEmpty(event.getFrom());
+    }
+
+    /**
+     * Выход с сервера прямо с уровня.
+     * <p>
+     * PlayerChangedWorldEvent здесь не вызывается: игрок просто исчезает из мира. А при
+     * следующем входе его ставит в лобби PlayerSpawnLocationEvent - тоже без смены мира.
+     * Из-за этого мир уровня, с которого вышли, оставался загруженным до перезапуска:
+     * чанки со временем отгружались сами, и в /gc висели миры с 0 чанков.
+     * <p>
+     * Проверка - через тик: во время самого события игрок ещё числится в мире.
+     */
+    @EventHandler(priority = EventPriority.MONITOR)
+    private void on(PlayerQuitEvent event) {
+        World world = event.getPlayer().getWorld();
+        if (!this.isLevelWorld(world)) return;
+        this.plugin.getServer().getScheduler().runTaskLater(this.plugin, () -> this.unloadLevelIfEmpty(world), 1L);
+    }
+
+    private void unloadLevelIfEmpty(@NonNull World world) {
+        if (world.getPlayerCount() > 0) return;
+        Level level = this.levelsManager.getLoadedLevel(world);
+        if (level == null) return;
+        boolean saveChunks = false;
+        this.levelsManager.unloadLevelAsync(level.getUniqueId(), saveChunks).thenAccept(success -> {
+            if (!success) {
+                this.logger.warning("Не удалось выгрузить мир уровня " + level.getUniqueId());
             }
-        }
+        });
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)

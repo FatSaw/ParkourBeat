@@ -348,9 +348,29 @@ public class WorldsManager implements PluginManager, Listener {
             this.plugin.getServer().getScheduler().runTaskLater(this.plugin, () -> {
                 unloadingWorld.tryToUnloadChunks(this.logger);
 
-                this.server.unloadWorld(world, save); // call WorldUnloadEvent, result must be ignored
+                // Обычно исход сообщает WorldUnloadEvent. Но ядро умеет отказать и ДО события:
+                // в мире кто-то есть (игрок успел зайти за эти 5 тиков, NPC-игрок другого
+                // плагина) или мир уже закрывается. Тогда события не будет вовсе, Future
+                // не завершится никогда, а мир навсегда останется в unloadingWorlds: висит
+                // загруженным с нулём чанков, а телепорт в него отменяется сообщением
+                // "мир выгружается". Поэтому отказ без события завершаем здесь сами.
+                boolean unloaded = this.server.unloadWorld(world, save);
+                if (!unloaded && this.unloadingWorlds.get(world) == unloadingWorld) {
+                    this.unloadingWorlds.remove(world);
+                    this.logger.severe("Ядро сервера отказалось выгрузить мир \"" + world.getName() + "\""
+                        + " (игроков в мире: " + world.getPlayers().size() + ")."
+                        + " Повторная попытка будет при следующей проверке пустых уровней");
+                    unloadingWorld.complete(false);
+                }
             }, 5L); // Reason of 5 ticks delay is described here: https://github.com/Slomix/ParkourBeat/issues/87
         });
+    }
+
+    /**
+     * Мир уже выгружается - повторно трогать его не нужно.
+     */
+    public boolean isUnloading(@NonNull World world) {
+        return this.unloadingWorlds.containsKey(world);
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

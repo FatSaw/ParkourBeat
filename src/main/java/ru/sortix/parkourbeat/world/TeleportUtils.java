@@ -88,7 +88,14 @@ public class TeleportUtils {
         if (ASYNC_TELEPORT_SUPPORTED) {
             player.setFallDistance(0f);
             boolean useSecondTeleport = player.getWorld() != location.getWorld() && USE_SECOND_TELEPORTS;
-            player.teleportAsync(location).thenAccept(success -> {
+            // whenComplete, а не thenAccept: если телепорт Paper завершится исключением,
+            // thenAccept не вызовется вовсе - и все, кто ждёт результат, будут ждать вечно.
+            player.teleportAsync(location).whenComplete((teleported, error) -> {
+                boolean success = error == null && Boolean.TRUE.equals(teleported);
+                if (error != null) {
+                    plugin.getLogger().log(Level.WARNING,
+                        "Телепорт " + player.getName() + " в " + toString(location) + " упал с ошибкой", error);
+                }
                 if (useSecondTeleport && success) {
                     success = player.teleport(location);
                 }
@@ -103,6 +110,21 @@ public class TeleportUtils {
                 .runTaskLater(plugin, () -> result.complete(teleportSync(plugin, player, location)), 1L);
         }
         return result;
+    }
+
+    /**
+     * Почему телепорт мог не пройти: одной строкой для лога.
+     */
+    @NonNull
+    public String describeState(@NonNull Player player) {
+        return "мир=" + player.getWorld().getName()
+            + " позиция=" + toString(player.getLocation())
+            + " здоровье=" + player.getHealth()
+            + " мёртв=" + player.isDead()
+            + " транспорт=" + (player.getVehicle() == null ? "нет" : player.getVehicle().getType())
+            + " пассажиров=" + player.getPassengers().size()
+            + " режим=" + player.getGameMode()
+            + " полёт=" + player.isFlying();
     }
 
     @NonNull

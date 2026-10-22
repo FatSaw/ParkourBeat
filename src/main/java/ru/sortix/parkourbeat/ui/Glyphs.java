@@ -131,6 +131,59 @@ public final class Glyphs {
         return (char) (0xE218 + difficulty.ordinal());
     }
 
+    // ==================== КУБ СЛОЖНОСТИ В КАРТОЧКЕ УРОВНЯ ====================
+
+    /** Сколько строк текста стоит справа от большого куба в карточке уровня. */
+    public static final int CARD_CUBE_LINES = 2;
+    /** Ширина куба (26 px) плюс межбуквенный пиксель. */
+    private static final int CARD_CUBE_ADVANCE = 27;
+    /** Зазор между кубом и текстом справа от него. */
+    private static final int CARD_CUBE_GAP = 6;
+    /** Отступ куба от левой рамки подсказки: впритык к ней он смотрится тесно. */
+    private static final int CARD_CUBE_MARGIN = 3;
+
+    /**
+     * Большой куб сложности для карточки уровня (E2C0..E2C5 в РП: та же
+     * difficulty_cubes.png, height 26 = родной размер картинки, ascent 11).
+     * <p>
+     * Резать картинку на части не нужно. Глиф стоит в первой строке, но он выше
+     * строки: подсказка свои строки не обрезает, и он рисуется поверх соседних.
+     * Две строки текста - это 18 px, куб в 26 px встаёт по их центру и выходит на
+     * 4 px вверх и вниз - в пустые строки, которые блок ставит вокруг себя сам.
+     */
+    public static char cubeCard(@NonNull LevelDifficulty difficulty) {
+        return (char) (0xE2C0 + difficulty.ordinal());
+    }
+
+    /**
+     * Блок карточки уровня: слева большой куб сложности, справа две строки.
+     * <p>
+     * Первая строка начинается с куба, вторая - с пробела ровно на его ширину,
+     * поэтому текст обеих строк стоит по одной вертикали. Сверху и снизу блок
+     * обрамлён пустыми строками: куб выше двух строк и залезает в них краями -
+     * без них он наехал бы на текст соседей.
+     */
+    @NonNull
+    public static java.util.List<Component> withDifficultyCube(@NonNull LevelDifficulty difficulty,
+                                                               @NonNull java.util.List<Component> lines) {
+        int count = Math.max(CARD_CUBE_LINES, lines.size());
+        java.util.List<Component> out = new java.util.ArrayList<>(count + 2);
+        out.add(Component.empty());
+        for (int i = 0; i < count; i++) {
+            Component prefix = i == 0
+                ? glyph(space(CARD_CUBE_MARGIN) + cubeCard(difficulty) + space(CARD_CUBE_GAP))
+                : glyph(space(CARD_CUBE_MARGIN + CARD_CUBE_ADVANCE + CARD_CUBE_GAP));
+            Component line = i < lines.size() ? lines.get(i) : Component.empty();
+            out.add(Component.text()
+                .decoration(TextDecoration.ITALIC, false)
+                .append(prefix)
+                .append(line)
+                .build());
+        }
+        out.add(Component.empty());
+        return out;
+    }
+
     /** Буква оценки SS/S/A/B/C/D, для R - красная F. */
     public static char grade(@NonNull AccuracyGrade grade) {
         return (char) (0xE220 + grade.ordinal());

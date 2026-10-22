@@ -47,9 +47,22 @@ public class LevelsManager implements PluginManager {
     private final Set<ParticleController> particleControllers = new HashSet<>();
     private final BukkitTask particlesRenderingTask;
     private final BukkitTask autoSaveTask;
+    private final BukkitTask emptyLevelsUnloadTask;
     private int nextLevelNumber = 1;
 
     private static final long AUTOSAVE_PERIOD_TICKS = 20L * 15L;
+
+    /** Как часто искать пустые миры уровней. */
+    private static final long EMPTY_LEVELS_CHECK_PERIOD_TICKS = 20L * 10L;
+    /**
+     * Сколько мир должен простоять без игроков, прежде чем его выгрузят.
+     * Запас нужен на телепорт: уровень уже загружен, а игрок ещё в пути (Paper сначала
+     * асинхронно грузит чанки точки назначения).
+     */
+    private static final long EMPTY_LEVEL_GRACE_MILLIS = 60_000L;
+
+    /** С какого момента мир стоит пустым: id уровня либо имя "ничейного" мира -> время. */
+    private final Map<String, Long> emptySince = new HashMap<>();
 
     private final java.util.Set<UUID> changedWorlds = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final java.util.Set<UUID> lockedLevels = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -69,6 +82,89 @@ public class LevelsManager implements PluginManager {
 
         this.autoSaveTask = plugin.getServer().getScheduler().runTaskTimer(plugin,
             this::saveEditedLevels, AUTOSAVE_PERIOD_TICKS, AUTOSAVE_PERIOD_TICKS);
+
+        this.emptyLevelsUnloadTask = plugin.getServer().getScheduler().runTaskTimer(plugin,
+            this::unloadEmptyLevels, EMPTY_LEVELS_CHECK_PERIOD_TICKS, EMPTY_LEVELS_CHECK_PERIOD_TICKS);
+    }
+
+    /**
+     * Страховка от миров уровней, которые остались загруженными без игроков.
+     * <p>
+     * Обычно мир выгружает WorldsListener, когда из него уходит последний игрок. Но путей
+     * мимо него хватает: уровень загрузили, а телепорт сорвался; копия уровня создана, а
+     * редактор так и не открылся; выгрузка однажды не удалась и больше не повторялась.
+     * Такие миры жили до перезапуска сервера. Здесь всё, что пустует дольше
+     * {@link #EMPTY_LEVEL_GRACE_MILLIS}, выгружается.
+     */
+    private void unloadEmptyLevels() {
+        long now = System.currentTimeMillis();
+        Set<String> stillEmpty = new HashSet<>();
+
+        for (Level level : new ArrayList<>(this.loadedLevelsById.values())) {
+            UUID levelId = level.getUniqueId();
+            World world = level.getWorld();
+            if (!world.getPlayers().isEmpty()) continue;
+            if (this.lockedLevels.contains(levelId)) continue;
+            if (this.worldsManager.isUnloading(world)) continue;
+
+            String key = levelId.toString();
+            stillEmpty.add(key);
+            long since = this.emptySince.computeIfAbsent(key, k -> now);
+            if (now - since < EMPTY_LEVEL_GRACE_MILLIS) continue;
+
+            if (level.isEditing()) {
+                // Редактор из уровня ушёл, а флаг остался (например, копия, в которую так
+                // и не зашли). Сохраняем так же, как это делает конец редактирования.
+                level.setEditing(false);
+                try {
+                    if (this.changedWorlds.remove(levelId)) {
+                        this.saveLevelSettingsAndBlocks(level);
+                    } else {
+                        this.saveLevelSettings(levelId);
+                    }
+                } catch (Exception e) {
+                    this.plugin.getLogger().log(java.util.logging.Level.SEVERE,
+                        "Не удалось сохранить уровень " + levelId + " перед выгрузкой", e);
+                }
+            }
+
+            this.emptySince.remove(key);
+            this.plugin.getLogger().info("Выгружаю пустой мир уровня " + levelId);
+            this.unloadLevelAsync(levelId, false).thenAccept(success -> {
+                if (!success) {
+                    this.plugin.getLogger().warning("Не удалось выгрузить пустой мир уровня " + levelId);
+                }
+            });
+        }
+
+        // "Ничейные" миры: лежат в папке уровней, но LevelsManager о них не знает. Так бывает,
+        // если мир поднял другой плагин или загрузка уровня упала после создания мира.
+        LevelSettingDAO dao = this.levelsSettings.getLevelSettingDAO();
+        for (World world : this.plugin.getServer().getWorlds()) {
+            if (this.loadedLevelsByWorld.containsKey(world)) continue;
+            if (!dao.isLevelWorld(world)) continue;
+            if (!world.getPlayers().isEmpty()) continue;
+            if (this.worldsManager.isUnloading(world)) continue;
+
+            String key = "world:" + world.getName();
+            stillEmpty.add(key);
+            long since = this.emptySince.computeIfAbsent(key, k -> now);
+            if (now - since < EMPTY_LEVEL_GRACE_MILLIS) continue;
+
+            this.emptySince.remove(key);
+            String worldName = world.getName();
+            this.plugin.getLogger().info("Выгружаю мир \"" + worldName + "\": он из папки уровней, но не загружен как уровень");
+            this.worldsManager
+                .unloadBukkitWorld(world, false, chunk -> false, Settings.getLobbySpawn(), true)
+                .thenAccept(success -> {
+                    if (!success) {
+                        this.plugin.getLogger().warning("Не удалось выгрузить мир \"" + worldName + "\"");
+                    }
+                });
+        }
+
+        // Кто снова не пустой или уже выгружен - отсчёт сбрасывается.
+        this.emptySince.keySet().retainAll(stillEmpty);
     }
 
     public void markWorldChanged(@NonNull UUID levelId) {
@@ -1019,6 +1115,9 @@ public class LevelsManager implements PluginManager {
         }
         if (!this.autoSaveTask.isCancelled()) {
             this.autoSaveTask.cancel();
+        }
+        if (!this.emptyLevelsUnloadTask.isCancelled()) {
+            this.emptyLevelsUnloadTask.cancel();
         }
 
         Location spawn = Settings.getLobbySpawn();

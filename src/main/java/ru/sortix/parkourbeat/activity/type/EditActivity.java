@@ -771,6 +771,8 @@ public class EditActivity extends UserActivity {
         for (org.bukkit.potion.PotionEffect effect : this.player.getActivePotionEffects()) {
             this.player.removePotionEffect(effect.getType());
         }
+        this.player.setWalkSpeed(0.2f);
+        this.player.setFlySpeed(0.1f);
         this.stopPreview();
         SkyType.reset(this.player);
 

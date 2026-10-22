@@ -117,68 +117,53 @@ public class LightShowMenu extends ParkourBeatInventory implements EditLevelMenu
             this.getLightShow().getBiomeZonesAmount(),
             player -> new BiomeZonesMenu(this.plugin, this.lang, this.activity).open(player));
 
-        // Particle colors sit directly above the biome zones button.
         this.setListItem(4, 5, Material.REDSTONE,
             LangOptions.inventory_editorlightshow_pcolors_name,
             LangOptions.inventory_editorlightshow_pcolors_lore,
             this.getLightShow().getParticleColorCuesAmount(),
             player -> new ParticleColorsMenu(this.plugin, this.lang, this.activity).open(player));
 
-        // Jump triggers sit right after the boss bar cues button (4,3).
         this.setListItem(4, 4, Material.RABBIT_FOOT,
             LangOptions.inventory_editorlightshow_jumps_name,
             LangOptions.inventory_editorlightshow_jumps_lore,
             this.getLightShow().getJumpZonesAmount(),
             player -> new JumpZonesMenu(this.plugin, this.lang, this.activity).open(player));
 
-        // На 2D-уровне прыжки не судятся и путь из частиц не рисуется.
-        // Базовое небо, погода и биом остаются: они относятся ко всему уровню.
         if (ru.sortix.parkourbeat.twod.TwoDManager.isTwoD(this.level)) {
-            this.setItem(4, 4, null, null); // триггеры прыжка
-            this.setItem(4, 5, null, null); // цвета частиц
+            this.setItem(4, 4, null, null);
+            this.setItem(4, 5, null, null);
         }
 
-        // На «Копателе» ровно та же история: пути нет, прыжков нет. Небо, вспышки,
-        // ламповые стены и боссбар остаются - они к пути не привязаны и работают там
-        // даже лучше, чем на обычном уровне.
         if (ru.sortix.parkourbeat.digger.DiggerManager.isDigger(this.level)) {
-            this.setItem(4, 4, null, null); // триггеры прыжка
-            this.setItem(4, 5, null, null); // цвета частиц
+            this.setItem(4, 4, null, null);
+            this.setItem(4, 5, null, null);
         }
 
-        // Зоны цветов частиц перекрашивают путь по ходу уровня. На дуэльной карте цвет
-        // пути означает сторону, а на 360-уровне пути нет вовсе - в обоих случаях
-        // настройка бессмысленна.
         if (ru.sortix.parkourbeat.duel.DuelManager.isDuel(this.level)
             || ru.sortix.parkourbeat.threesixty.ThreeSixtyManager.isThreeSixty(this.level)) {
-            this.setItem(4, 5, null, null); // зоны цветов частиц
+            this.setItem(4, 5, null, null);
         }
 
-        // На карте «Копателя» появляется своя кнопка: кирка в руке игрока может
-        // меняться по ходу трека. Для остальных режимов кьюс бессмысленен - там
-        // в руке вообще ничего нет.
         if (ru.sortix.parkourbeat.digger.DiggerManager.isDigger(this.level)) {
             this.setItem(5, 3, ru.sortix.parkourbeat.item.ItemUtils.create(
-                org.bukkit.Material.NETHERITE_PICKAXE, meta -> {
-                    meta.displayName(ru.sortix.parkourbeat.utils.text.PbText.item("&5Кирки по таймкоду"));
-                    java.util.List<net.kyori.adventure.text.Component> lore = new java.util.ArrayList<>();
-                    lore.add(ru.sortix.parkourbeat.utils.text.PbText.item(
-                        "&7Кирка в руке на отрезке трека."));
-                    lore.add(ru.sortix.parkourbeat.utils.text.PbText.item(
-                        "&7Всего кьюсов: &f" + this.getLightShow().getPickaxeCues().size()));
-                    meta.lore(lore);
-                }),
+                    org.bukkit.Material.NETHERITE_PICKAXE, meta -> {
+                        meta.displayName(ru.sortix.parkourbeat.utils.text.PbText.item("&5Кирки по таймкоду"));
+                        java.util.List<net.kyori.adventure.text.Component> lore = new java.util.ArrayList<>();
+                        lore.add(ru.sortix.parkourbeat.utils.text.PbText.item("&7Кирка в руке на отрезке трека."));
+                        lore.add(ru.sortix.parkourbeat.utils.text.PbText.item("&7Всего кьюсов: &f" + this.getLightShow().getPickaxeCues().size()));
+                        meta.lore(lore);
+                    }),
                 event -> new PickaxeCuesMenu(this.plugin, this.lang, this.activity).open(event.getPlayer()));
         }
 
         this.setWonderEffectsItem();
         this.setLampShowItem();
 
+        this.setAutoLightShowItem();
+
         this.setPortalsItem();
         this.setAutoDoorsItem();
 
-
-        // Win and loss completion effects together in the bottom-left corner.
         this.setItem(6, 1,
             ItemUtils.create(Material.LIME_TERRACOTTA, meta ->
                 meta.displayName(LangOptions.inventory_editorlightshow_win_name.getComponent(lang))),
@@ -250,6 +235,18 @@ public class LightShowMenu extends ParkourBeatInventory implements EditLevelMenu
                 .decoration(TextDecoration.ITALIC, false));
             meta.lore(lore);
         }), event -> new LampWallsMenu(this.plugin, this.lang, this.activity).open(event.getPlayer()));
+    }
+
+    private void setAutoLightShowItem() {
+        this.setItem(3, 7, ru.sortix.parkourbeat.item.ItemUtils.create(org.bukkit.Material.MUSIC_DISC_PIGSTEP, meta -> {
+            meta.displayName(ru.sortix.parkourbeat.utils.text.PbText.of("&d&lАвто-шоу").decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false));
+            java.util.List<net.kyori.adventure.text.Component> lore = new java.util.ArrayList<>();
+            lore.add(ru.sortix.parkourbeat.utils.text.PbText.of("&7Сгенерировать небо, вспышки и биомы").decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false));
+            lore.add(ru.sortix.parkourbeat.utils.text.PbText.of("&7под ритм музыки из трека.").decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false));
+            lore.add(net.kyori.adventure.text.Component.empty());
+            lore.add(ru.sortix.parkourbeat.utils.text.PbText.of("&eЗаменит ваше текущее шоу!").decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false));
+            meta.lore(lore);
+        }), event -> new AutoLightShowMenu(this.plugin, this.lang, this.activity).open(event.getPlayer()));
     }
 
     private void setPortalsItem() {

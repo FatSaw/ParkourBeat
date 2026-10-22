@@ -348,6 +348,8 @@ public class ReplayActivity extends UserActivity {
         this.player.setGameMode(GameMode.ADVENTURE);
         this.player.setAllowFlight(false);
         this.player.setFlying(false);
+        this.player.setWalkSpeed(0.2f);
+        this.player.setFlySpeed(0.1f);
         this.player.removePotionEffect(org.bukkit.potion.PotionEffectType.INVISIBILITY);
         SkyType.reset(this.player);
     }

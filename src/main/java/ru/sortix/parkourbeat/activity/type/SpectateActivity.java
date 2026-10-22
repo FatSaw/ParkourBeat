@@ -652,6 +652,10 @@ public class SpectateActivity extends UserActivity {
             .get(ru.sortix.parkourbeat.duel.DuelManager.class)
             .hideBothPaths(this.level, this.player));
         this.safely("setGameMode", () -> this.player.setGameMode(GameMode.ADVENTURE));
+        this.safely("resetSpeed", () -> {
+            this.player.setWalkSpeed(0.2f);
+            this.player.setFlySpeed(0.1f);
+        });
         this.safely("resetSky", () -> SkyType.reset(this.player));
     }
 

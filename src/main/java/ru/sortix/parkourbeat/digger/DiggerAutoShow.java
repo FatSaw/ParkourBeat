@@ -148,6 +148,7 @@ public final class DiggerAutoShow {
      * строителями это ломалось бы ещё и вперемешку.
      */
     private static final class Ctx {
+        Level level;
         final Report report = new Report();
         LevelBossBarColor lastBarColor = null;
         DiggerShowIntensity intensity = DiggerShowIntensity.MEDIUM;
@@ -192,6 +193,7 @@ public final class DiggerAutoShow {
                                   boolean biomes
     ) {
         Ctx ctx = new Ctx();
+        ctx.level = level;
         ctx.intensity = intensity;
         Report report = ctx.report;
 
@@ -208,14 +210,6 @@ public final class DiggerAutoShow {
         double beatMillis = grid.beatMillis;
         int barMillis = (int) Math.round(grid.barMillis);
 
-        // БАЗОВОЕ НЕБО ПОДБИРАЕТСЯ ПОД ТРЕК, А НЕ ЗАБИВАЕТСЯ НОЧЬЮ.
-        //
-        // Ночь удобна тем, что на тёмном фоне руды видно лучше всего - но это довод
-        // за читаемость, а не за музыку. Спокойному треку с редкими тихими ударами
-        // ночь идёт; плотному и быстрому куда естественнее рассвет или вечер, и
-        // держать его в темноте значит спорить с самой песней.
-        //
-        // Решает средняя энергия трека: чем он спокойнее, тем темнее опора.
         SkyType baseSky = baseSkyFor(sections);
         show.setBaseSky(baseSky);
 
@@ -450,22 +444,16 @@ public final class DiggerAutoShow {
                                     int barMillis,
                                     @NonNull Ctx ctx
     ) {
-        // Вступление не трогаем вообще.
         int start = Math.max(section.startMillis, ctx.grid.barAt(INTRO_QUIET_BARS));
         if (start >= section.endMillis) return previousSky;
 
         SkyType target = skyFor(section.mood, previousSky);
 
-        // ПЕРЕХОД ДЛИНОЙ В ТАКТЫ, А НЕ В КРУГЛЫЕ СЕКУНДЫ.
-        //
-        // Небо, доехавшее до нового цвета ровно к началу фразы, читается как часть
-        // музыки. То же небо, доехавшее за «две секунды», приезжает в случайное место
-        // такта, и связь с треком теряется - при том что длительность почти та же.
         int transition;
         LightShowSharpness sharpness;
         switch (section.mood) {
             case CALM:
-                transition = barMillis * 4;          // четыре такта: почти незаметно
+                transition = barMillis * 4;
                 sharpness = LightShowSharpness.SMOOTH;
                 break;
             case GENTLE:
@@ -473,24 +461,16 @@ public final class DiggerAutoShow {
                 sharpness = LightShowSharpness.SMOOTH;
                 break;
             case BUILD:
-                // Подводка тянется весь раздел: небо доезжает ровно к дропу. Но не
-                // дольше восьми тактов - за этим порогом изменение становится таким
-                // медленным, что его уже никто не замечает.
                 transition = Math.min(barMillis * 8, Math.max(barMillis, section.endMillis - start));
                 sharpness = LightShowSharpness.SMOOTH;
                 break;
             default:
-                // Припев и дроп начинаются РЕЗКО. Плавный въезд в дроп - это худшее,
-                // что можно сделать: самый громкий момент трека размазывается по
-                // четырём секундам и перестаёт быть моментом.
                 transition = Math.max(120, (int) Math.round(beatMillis / 2));
                 sharpness = LightShowSharpness.SHARP;
                 break;
         }
         transition = Math.min(transition, Math.max(200, section.length()));
 
-        // Смена неба садится РОВНО НА ДОЛЮ. Раздел и так начинается с такта, но после
-        // ограничений по длине переход мог съехать - округляем обратно.
         int at = ctx.grid.snapToBeat(start);
         if (target != previousSky
             && show.addSkyCue(new LightShowCue(at, at + transition, target, sharpness))) {
@@ -500,7 +480,11 @@ public final class DiggerAutoShow {
         decoratePhraseSky(show, section, target, start + transition, barMillis, ctx);
         decorateFlashes(show, section, nextMood, start, barMillis, ctx);
         decorateBossBar(show, section, start, ctx);
-        decoratePickaxe(show, section, start, ctx);
+
+        if (ru.sortix.parkourbeat.digger.DiggerManager.isDigger(ctx.level)) {
+            decoratePickaxe(show, section, start, ctx);
+        }
+
         decorateWonders(show, section, start, barMillis, ctx);
 
         return target;

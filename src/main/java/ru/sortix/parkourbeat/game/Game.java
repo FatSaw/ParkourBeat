@@ -177,6 +177,19 @@ public class Game {
      * паузу. Теперь смещение не отменяется, а переписывается на эту точку.
      */
     private volatile Location checkpointPauseAnchor = null;
+    /**
+     * НИЖЕ ЭТОЙ ВЫСОТЫ НА ПАУЗЕ ОПУСТИТЬСЯ НЕЛЬЗЯ.
+     * <p>
+     * Пауза разрешает падать вниз: чекпоинт может стоять чуть над блоком. Но высота
+     * при этом бралась прямо из move-пакета, а первые пакеты после телепорта - это
+     * ПРЕЖНЯЯ позиция, место смерти. Умер в прыжке или в пустоте, то есть ниже
+     * чекпоинта, - и пауза ставила игрока на X/Z чекпоинта, но на высоту смерти:
+     * в воздух или в пустоту, где он и висел. Теперь падать можно только до пола под
+     * чекпоинтом, а если пола рядом нет - не ниже самого чекпоинта.
+     */
+    private volatile double checkpointPauseFloorY = 0.0D;
+    /** Насколько ниже чекпоинта ещё ищется пол для паузы. */
+    private static final int CHECKPOINT_PAUSE_FLOOR_DEPTH = 3;
     /** Номер паузы: отложенные шаги старой паузы не должны трогать новую. */
     private int checkpointPauseToken = 0;
     /**
@@ -917,6 +930,7 @@ public class Game {
 
         int index = this.reachedCheckpoint;
         ru.sortix.parkourbeat.levels.settings.Checkpoint checkpoint = this.checkpoints.get(index);
+        final double scoreFactorBeforePenalty = this.checkpointScoreFactor;
         this.checkpointRespawns++;
         this.applyCheckpointPenalty(checkpoint);
 
@@ -950,6 +964,49 @@ public class Game {
             if (!this.player.isOnline()) return;
             // Пока летел телепорт, забег мог закончиться штатно или игрок вышел с уровня.
             if (this.currentState != State.RUNNING) return;
+
+            // ТЕЛЕПОРТ ОБЯЗАН РЕАЛЬНО СЛУЧИТЬСЯ.
+            //
+            // Раньше результат телепорта не проверялся вовсе. Если он не проходил, дальше
+            // всё шло так, будто игрок уже на чекпоинте: якорь паузы брался из ТЕКУЩЕЙ
+            // позиции, то есть из места смерти, и пауза держала игрока там - в воздухе.
+            // Песня при этом отматывалась к чекпоинту, игрок пролетал кольца "из
+            // будущего", получал промахи, снова умирал, снова не телепортировался - и
+            // так, пока не кончались попытки. Отсюда "застревает в воздухе".
+            if (!Boolean.TRUE.equals(success) || !isNear(this.player.getLocation(), finalTarget)) {
+                boolean retried = false;
+                try {
+                    // Вторая попытка - синхронная, без ожидания чанков: чанк чекпоинта
+                    // к этому моменту уже точно загружен первой.
+                    this.player.setFallDistance(0f);
+                    this.player.setVelocity(new org.bukkit.util.Vector(0, 0, 0));
+                    retried = this.player.teleport(finalTarget)
+                        && isNear(this.player.getLocation(), finalTarget);
+                } catch (Throwable t) {
+                    this.getPlugin().getLogger().log(java.util.logging.Level.WARNING,
+                        "Повторный телепорт на чекпоинт упал с ошибкой", t);
+                }
+
+                if (!retried) {
+                    this.getPlugin().getLogger().warning("Не удалось откатить " + this.player.getName()
+                        + " на чекпоинт " + (finalIndex + 1) + " уровня " + this.level.getUniqueId()
+                        + " (первый телепорт: " + success + "). "
+                        + TeleportUtils.describeState(this.player));
+
+                    // Откат не состоялся - попытку и штраф возвращаем, а забег завершаем
+                    // обычным проигрышем. Это лучше, чем оставлять игрока висеть.
+                    this.checkpointRespawns = Math.max(0, this.checkpointRespawns - 1);
+                    this.checkpointScoreFactor = scoreFactorBeforePenalty;
+                    this.respawnGraceUntil = 0L;
+                    this.failLevel(reasonFirstLine, reasonSecondLine, false);
+                    return;
+                }
+            }
+
+            // Скорость, набранная в падении, не должна пережить телепорт: иначе на
+            // чекпоинте игрока продолжает нести туда, куда он летел перед смертью.
+            this.player.setVelocity(new org.bukkit.util.Vector(0, 0, 0));
+            this.player.setFallDistance(0f);
 
             // ВОЗВРАТ СОСТОЯНИЯ ЗАБЕГА.
             //
@@ -1024,6 +1081,40 @@ public class Game {
         return this.checkpointPauseUntil != 0L;
     }
 
+    /** Ниже какой высоты игроку на паузе опускаться нельзя. */
+    public double getCheckpointPauseFloorY() {
+        return this.checkpointPauseFloorY;
+    }
+
+    /**
+     * Пол под точкой паузы: верх ближайшего твёрдого блока не глубже
+     * {@link #CHECKPOINT_PAUSE_FLOOR_DEPTH} блоков. Смотрим не только под центром, но
+     * и под углами хитбокса - чекпоинт может стоять у самого края блока.
+     * Пола нет (чекпоинт висит над пустотой) - сама высота чекпоинта.
+     */
+    private static double findPauseFloorY(@NonNull Location anchor) {
+        World world = anchor.getWorld();
+        if (world == null) return anchor.getY();
+        double[][] corners = {{0, 0}, {0.3, 0.3}, {0.3, -0.3}, {-0.3, 0.3}, {-0.3, -0.3}};
+        int startY = anchor.getBlockY();
+        int minY = Math.max(world.getMinHeight(), startY - CHECKPOINT_PAUSE_FLOOR_DEPTH);
+        for (int y = startY; y >= minY; y--) {
+            double best = Double.NEGATIVE_INFINITY;
+            for (double[] corner : corners) {
+                org.bukkit.block.Block block = world.getBlockAt(
+                    (int) Math.floor(anchor.getX() + corner[0]), y,
+                    (int) Math.floor(anchor.getZ() + corner[1]));
+                if (block.isPassable()) continue;
+                double top = block.getBoundingBox().getMaxY();
+                // Блок, верх которого выше чекпоинта, - это не пол, а то, в чём стоят ноги.
+                if (top > anchor.getY() + 0.01D) continue;
+                best = Math.max(best, top);
+            }
+            if (best != Double.NEGATIVE_INFINITY) return best;
+        }
+        return anchor.getY();
+    }
+
     /** Где игрок обязан стоять, пока идёт пауза. null - паузы нет. */
     @Nullable
     public Location getCheckpointPauseAnchor() {
@@ -1041,6 +1132,7 @@ public class Game {
      */
     private void runCheckpointPause(int checkpointIndex, long pauseMillis, @NonNull Location anchor) {
         int token = ++this.checkpointPauseToken;
+        this.checkpointPauseFloorY = findPauseFloorY(anchor);
         this.checkpointPauseAnchor = anchor.clone();
         this.checkpointPauseUntil = System.currentTimeMillis() + pauseMillis;
 
@@ -1263,14 +1355,32 @@ public class Game {
         }
     }
 
+    /** Насколько далеко от точки чекпоинта игрок ещё считается доставленным на неё. */
+    private static final double RESPAWN_TARGET_TOLERANCE = 2.0D;
+
+    private static boolean isNear(@NonNull Location actual, @NonNull Location target) {
+        if (actual.getWorld() == null || !actual.getWorld().equals(target.getWorld())) return false;
+        return actual.distanceSquared(target) <= RESPAWN_TARGET_TOLERANCE * RESPAWN_TARGET_TOLERANCE;
+    }
+
     public void failLevel(@Nullable Component reasonFirstLine, @Nullable Component reasonSecondLine) {
+        this.failLevel(reasonFirstLine, reasonSecondLine, true);
+    }
+
+    /**
+     * @param allowCheckpoint false - откат на чекпоинт уже пробовали и он не удался,
+     *                        второй раз пробовать нельзя: это и есть зацикливание.
+     */
+    private void failLevel(@Nullable Component reasonFirstLine,
+                           @Nullable Component reasonSecondLine,
+                           boolean allowCheckpoint) {
         // Игрока только что откатило на чекпоинт — он ещё летит в телепорте.
         // Любой проигрыш в этом окне игнорируется целиком.
         if (this.isRespawnGrace()) return;
 
         // Уровень с чекпоинтами не выкидывает игрока: его откатывает на последний
         // пройденный чекпоинт, и музыка идёт с того же места.
-        if (this.tryRespawnAtCheckpoint(reasonFirstLine, reasonSecondLine)) return;
+        if (allowCheckpoint && this.tryRespawnAtCheckpoint(reasonFirstLine, reasonSecondLine)) return;
 
         if (this.currentState == State.RUNNING
             && this.hasModifier(Modifier.PRACTICE)

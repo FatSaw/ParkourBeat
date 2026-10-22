@@ -53,6 +53,7 @@ public class WorldEditAccessManager implements PluginManager {
         attachment.setPermission("essentials.give", true);
         attachment.setPermission("grim.disabled", true);
         attachment.setPermission("essentials.give.item-all", true);
+        attachment.setPermission("essentials.speed", true);
         if (this.worldEditPresent && blockLimit > 0) {
             attachment.setPermission("worldedit.limit." + blockLimit, true);
             attachment.setPermission("fawe.limit." + blockLimit, true);

@@ -252,6 +252,9 @@ public class PlayActivity extends UserActivity {
             this.player.removePotionEffect(effect.getType());
         }
 
+        this.player.setWalkSpeed(0.2f);
+        this.player.setFlySpeed(0.1f);
+
         this.player.getInventory().clear();
         if (this.isEditorGame) {
             this.plugin.get(ItemsManager.class).putItem(this.player, TestGameItem.class);
@@ -489,17 +492,22 @@ public class PlayActivity extends UserActivity {
         if (!this.isTwoD() && !this.isDigger() && this.game.isCheckpointPaused()) {
             Location anchor = this.game.getCheckpointPauseAnchor();
             Location to = event.getTo();
+            double floorY = this.game.getCheckpointPauseFloorY();
             if (anchor != null && to != null
                 && (to.getX() != anchor.getX()
                 || to.getZ() != anchor.getZ()
-                || to.getY() > anchor.getY())) {
+                || to.getY() > anchor.getY()
+                || to.getY() < floorY)) {
                 // Не отменяем, а переписываем: отмена вернула бы игрока в from, а там
                 // после телепорта вполне может лежать место смерти.
                 Location fixed = anchor.clone();
                 fixed.setYaw(to.getYaw());
                 fixed.setPitch(to.getPitch());
-                // Падать вниз разрешаем: чекпоинт может стоять чуть над блоком.
-                if (to.getY() < anchor.getY()) fixed.setY(to.getY());
+                // Падать вниз разрешаем, но только до пола под чекпоинтом. Высоту из
+                // пакета брать как есть нельзя: первые пакеты после телепорта несут
+                // место смерти, и умершего в прыжке или в пустоте ставило туда же -
+                // под чекпоинт, в воздух или в пустоту.
+                if (to.getY() < anchor.getY()) fixed.setY(Math.max(to.getY(), floorY));
                 event.setTo(fixed);
             }
             return;
@@ -1147,6 +1155,8 @@ public class PlayActivity extends UserActivity {
         physicsManager.purgePlayer(player);
         this.player.setFlying(false);
         this.player.setAllowFlight(false);
+        this.player.setWalkSpeed(0.2f);
+        this.player.setFlySpeed(0.1f);
         this.game.forceStopLevelGame();
         this.game.setCurrentState(Game.State.PREPARING);
         this.game.shutdown();

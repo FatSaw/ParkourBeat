@@ -30,7 +30,6 @@ import ru.sortix.parkourbeat.utils.lang.LangOptions.Placeholders;
 import ru.sortix.parkourbeat.world.TeleportUtils;
 import ru.sortix.parkourbeat.ui.Icons;
 
-import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.function.Predicate;
 
@@ -179,24 +178,23 @@ public class LevelsListMenu extends PaginatedMenu<ParkourBeat, GameSettings> {
             List<net.kyori.adventure.text.Component> lore = new ArrayList<>();
             lore.add(PbText.item("&7" + ru.sortix.parkourbeat.ui.SmallCaps.convert(this.t("от ", "by ", "від "))
                 + "<v>&f" + gameSettings.getOwnerName() + "</v>"));
-            lore.add(ru.sortix.parkourbeat.ui.Glyphs.glyph(ru.sortix.parkourbeat.ui.Glyphs.banner(gameSettings.getDifficulty(), lang))
-                .append(PbText.item("  " + typeValue(gameSettings))));
-
+            // Блок под большим кубом сложности - две строки справа от него:
+            //   [плашка сложности]  #номер 🔓
+            //   ★★★★☆  ▶ прошли   👍 оценили
+            // Тип уровня (3D, Копатель...) не пишем: его и так выбрали вкладкой меню.
+            // Пустые строки сверху и снизу блок ставит сам: куб выше двух строк.
             int votes = gameSettings.getStarRatings().size();
             int players = this.plugin.get(ru.sortix.parkourbeat.rating.StatisticsManager.class)
                 .getLevelTopSize(gameSettings.getUniqueId());
-            lore.add(ru.sortix.parkourbeat.ui.Glyphs.glyph(ru.sortix.parkourbeat.ui.Glyphs.stars(gameSettings.getAverageStars()))
-                .append(PbText.item(votes == 0
-                    ? " &8" + this.t("нет оценок", "no ratings", "немає оцінок")
-                    : " &7" + String.format(Locale.ROOT, "%.1f", gameSettings.getAverageStars()) + " &8(" + votes + ")")));
-            lore.add(PbText.item("<i:user> &7" + players + "   <i:clock> &7"
-                + new SimpleDateFormat("dd.MM.yyyy").format(new Date(gameSettings.getCreatedAtMills()))));
-            if (this.displayTechInfo) {
-                lore.add(PbText.item("&8#" + gameSettings.getUniqueNumber() + " \u00B7 "
-                    + (gameSettings.isPublicVisible() ? "PUBLIC" : "PRIVATE")));
-            }
+            List<net.kyori.adventure.text.Component> info = new ArrayList<>(2);
+            info.add(this.difficultyLine(gameSettings));
+            info.add(ru.sortix.parkourbeat.ui.Glyphs.glyph(ru.sortix.parkourbeat.ui.Glyphs.stars(gameSettings.getAverageStars()))
+                .append(PbText.item("  <i:play> &7" + players + "  <i:like> &7" + votes)));
+            lore.addAll(ru.sortix.parkourbeat.ui.Glyphs.withDifficultyCube(gameSettings.getDifficulty(), info));
 
+            boolean hasExtraLines = false;
             if (gameSettings.isCustomTextures()) {
+                hasExtraLines = true;
                 lore.add(Lang.item(lang, "level.textures.custom"));
                 if (gameSettings.getTextureVersionRange() != null) {
                     lore.add(Lang.item(lang, "level.textures.versions",
@@ -204,7 +202,8 @@ public class LevelsListMenu extends PaginatedMenu<ParkourBeat, GameSettings> {
                 }
             }
 
-            lore.add(net.kyori.adventure.text.Component.empty());
+            // Блок с кубом уже закончился пустой строкой - вторая подряд не нужна.
+            if (hasExtraLines) lore.add(net.kyori.adventure.text.Component.empty());
             if (this.displayMode == DisplayMode.SELF) {
                 lore.addAll(LangOptions.inventory_levellist_item_actions_self.getComponents(lang));
             } else if (this.displayMode == DisplayMode.MODERATION) {
@@ -375,6 +374,30 @@ public class LevelsListMenu extends PaginatedMenu<ParkourBeat, GameSettings> {
      */
     private void updateTwoDFilterButton() {
         // заменён вкладками режимов (updateModeTabs)
+    }
+
+    /**
+     * Первая строка карточки: плашка сложности, номер уровня (только тем, кому
+     * положена тех-инфа) нашими цифрами из РП и открытый замок у приватного уровня.
+     * Приватный уровень в списке видит только тот, у кого к нему есть доступ, отсюда
+     * и замок открытый, а не закрытый.
+     */
+    @NonNull
+    private net.kyori.adventure.text.Component difficultyLine(@NonNull GameSettings settings) {
+        net.kyori.adventure.text.Component line = ru.sortix.parkourbeat.ui.Glyphs.glyph(
+            ru.sortix.parkourbeat.ui.Glyphs.banner(settings.getDifficulty(), lang));
+        if (this.displayTechInfo) {
+            line = line.append(PbText.item("  &8#"))
+                .append(net.kyori.adventure.text.Component.text(
+                        ru.sortix.parkourbeat.ui.SmallCaps.convert(String.valueOf(settings.getUniqueNumber())),
+                        net.kyori.adventure.text.format.NamedTextColor.DARK_GRAY)
+                    .decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false)
+                    .decoration(net.kyori.adventure.text.format.TextDecoration.BOLD, false));
+        }
+        if (!settings.isPublicVisible()) {
+            line = line.append(PbText.item(" ")).append(Icons.Icon.UNLOCK.component());
+        }
+        return line;
     }
 
     /**

@@ -29,7 +29,7 @@ public final class Icons {
         LOCK, UNLOCK, MUSIC, PLAY, PAUSE, ARROW_RIGHT, ARROW_LEFT, GEAR, SEARCH, INFO, WARN, TROPHY, BOOK,
         PENCIL, TRASH, EYE, GLOBE, PLUS, COIN, GEM, BOLT, FLAME, CHAT, LEAVE, MAP, CUBE,
         STAR_HALF, STAR_EMPTY, PING, SEND, TARGET,
-        REC;
+        REC, LIKE;
 
         public char ch() {
             return (char) (0xE400 + this.ordinal());

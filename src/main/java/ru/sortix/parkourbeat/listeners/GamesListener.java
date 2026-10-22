@@ -56,6 +56,8 @@ public final class GamesListener implements Listener {
         player.setExhaustion(0.0F);
         player.setFireTicks(-40);
         player.setGameMode(GameMode.ADVENTURE);
+        player.setWalkSpeed(0.2f);
+        player.setFlySpeed(0.1f);
         player.setExp(0.0F);
         ru.sortix.parkourbeat.levels.settings.SkyType.reset(player);
         player.getInventory().clear();
