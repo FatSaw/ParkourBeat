@@ -6,6 +6,8 @@ plugins {
     id("com.diffplug.spotless") version "6.25.0"
     id("com.github.johnrengelman.shadow") version "7.1.2"
     id("xyz.jpenilla.run-paper") version "2.3.1"
+    kotlin("jvm")
+    kotlin("plugin.lombok") version "2.4.0"
 }
 
 group = "me.bomb.parkourbeat"
@@ -30,10 +32,11 @@ dependencies {
     compileOnly("com.viaversion:viaversion-common:5.11.0")
     compileOnly(files("run/plugins/ProtocolLib_5.3.0.jar"))
     compileOnly("com.github.XaviersDev:Lightshow-Plugin:2.5")
-    shadow("com.github.FatSaw.AMusic:amusic_bukkit:v0.20")
+    shadow("com.github.FatSaw.AMusic:amusic_bukkit:v0.19_release")
     shadow("dev.rollczi:litecommands-bukkit:3.4.0")
 
     annotationProcessor("org.projectlombok:lombok:1.18.30")
+    testImplementation(kotlin("test"))
 }
 
 configurations {
@@ -43,7 +46,6 @@ configurations {
 }
 
 java {
-    sourceCompatibility = JavaVersion.VERSION_16
 }
 
 tasks {
@@ -70,26 +72,30 @@ tasks {
         configurations = listOf(project.configurations.shadow.get())
         archiveClassifier.convention("")
         archiveClassifier.set("")
-        
+
         dependencies {
-       		exclude(dependency("com.github.FatSaw.AMusic:amusic_bukkit:.*"))
-    	}
-        
+            exclude(dependency("com.github.FatSaw.AMusic:amusic_bukkit:.*"))
+        }
+
         val shadowConfig = project.configurations.shadow
-    	from(shadowConfig.map { config -> config.files.filter { it.name.contains("amusic_bukkit") }.map { project.zipTree(it) }
-    	}) {
-        	filesMatching("config.yml") {
-            	name = "amusic_config.yml"
-        	}
-        	exclude("lang_old.yml")
-        	exclude("plugin.yml")
-        	exclude("me/bomb/amusic/bukkit/AMusicBukkit.class")
-        	exclude("me/bomb/amusic/bukkit/AMusicBukkit$1.class")
-    	}
-        
+        from(shadowConfig.map { config ->
+            config.files.filter { it.name.contains("amusic_bukkit") }.map { project.zipTree(it) }
+        }) {
+            filesMatching("config.yml") {
+                name = "amusic_config.yml"
+            }
+            exclude("lang_old.yml")
+            exclude("plugin.yml")
+            exclude("me/bomb/amusic/bukkit/AMusicBukkit.class")
+            exclude("me/bomb/amusic/bukkit/AMusicBukkit$1.class")
+        }
+
     }
 }
 
 tasks.withType<ShadowJar> {
     archiveFileName.set("ParkourBeat.jar")
+}
+kotlin {
+    jvmToolchain(16)
 }
