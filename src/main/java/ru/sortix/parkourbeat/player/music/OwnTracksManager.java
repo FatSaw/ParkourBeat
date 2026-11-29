@@ -86,11 +86,43 @@ public class OwnTracksManager implements PluginManager, Listener, PluginMessageL
             try (DataOutputStream out = new DataOutputStream(bytes)) {
                 out.writeUTF(action);
                 if (payload != null) out.writeUTF(payload);
+                // Лимит треков едет хвостом к own/upload: прокси применяет его сразу.
+                // Старый релей лишние байты просто не читает.
+                if (payload == null && ("own".equals(action) || "upload".equals(action))) {
+                    int limit = this.maxTracksPerPlayer();
+                    if (limit > 0) out.writeInt(limit);
+                }
             }
             player.sendPluginMessage(this.plugin, CHANNEL, bytes.toByteArray());
         } catch (Exception e) {
             this.plugin.getLogger().log(Level.WARNING, "Unable to send web bridge request", e);
         }
+    }
+
+    private static final String LIMIT_KEY = "own_tracks.max_per_player";
+    private long limitFileStamp = Long.MIN_VALUE;
+    private int limitCached = 0;
+
+    /**
+     * own_tracks.max_per_player из config.yml. Файл перечитывается, как только поменялся,
+     * поэтому новый лимит работает без перезапуска и сервера, и прокси.
+     * 0 или нет ключа - решает web.properties на прокси.
+     */
+    private int maxTracksPerPlayer() {
+        java.io.File file = new java.io.File(this.plugin.getDataFolder(), "config.yml");
+        long stamp = file.lastModified();
+        if (stamp != this.limitFileStamp) {
+            this.limitFileStamp = stamp;
+            try {
+                this.limitCached = org.bukkit.configuration.file.YamlConfiguration
+                    .loadConfiguration(file).getInt(LIMIT_KEY, 0);
+                // чтобы saveConfig() из других мест не стёр ключ, добавленный руками
+                if (this.limitCached > 0) this.plugin.getConfig().set(LIMIT_KEY, this.limitCached);
+            } catch (Throwable t) {
+                this.limitCached = 0;
+            }
+        }
+        return this.limitCached;
     }
 
     @Override

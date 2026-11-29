@@ -57,7 +57,7 @@ import java.util.logging.Level;
 public final class PacketBlockDisplay {
     // индексы данных Display/BlockDisplay в формате 1.19.4
     private static final int INTERP_START = 8, INTERP_DURATION = 9, TRANSLATION = 10, SCALE = 11,
-        LEFT_ROTATION = 12, RIGHT_ROTATION = 13, VIEW_RANGE = 16, BLOCK_STATE = 22;
+        LEFT_ROTATION = 12, RIGHT_ROTATION = 13, BRIGHTNESS = 15, VIEW_RANGE = 16, BLOCK_STATE = 22;
     /** Плавность перемещения - поле Display в формате 1.20.2. */
     private static final int TELEPORT_DURATION_1_20_2 = 10;
 
@@ -74,6 +74,8 @@ public final class PacketBlockDisplay {
     private float offsetY;
     /** На чём сейчас едет у клиента (id сущности) или -1. Пассажира телепортом не двигаем. */
     private int vehicle = -1;
+    /** Своя яркость (block << 4 | sky << 20) или -1 - свет берётся из мира клиента. */
+    private int brightness = -1;
 
     private PacketBlockDisplay(@NonNull Player viewer, int blockState) {
         this.viewer = viewer.getUniqueId();
@@ -87,11 +89,26 @@ public final class PacketBlockDisplay {
      */
     public static PacketBlockDisplay show(@NonNull Player viewer, @NonNull BlockData block,
                                           double x, double y, double z, int teleportTicks) {
+        return show(viewer, block, x, y, z, teleportTicks, -1, -1);
+    }
+
+    /**
+     * То же, но со своей яркостью: блок рисуется так, будто на него падает свет
+     * {@code blockLight} от источников и {@code skyLight} от неба (0..15). Нужно, когда
+     * в точке дисплея у клиента темно - например, внутри стены, где блок заменён воздухом.
+     * Отрицательное значение - яркость не задаётся.
+     */
+    public static PacketBlockDisplay show(@NonNull Player viewer, @NonNull BlockData block,
+                                          double x, double y, double z, int teleportTicks,
+                                          int blockLight, int skyLight) {
         UserConnection connection = connection(viewer);
         if (connection == null) return null;
         int state = blockState1194(block);
         if (state < 0) return null;
         PacketBlockDisplay display = new PacketBlockDisplay(viewer, state);
+        if (blockLight >= 0 && skyLight >= 0) {
+            display.brightness = (Math.min(15, blockLight) << 4) | (Math.min(15, skyLight) << 20);
+        }
         try {
             display.spawn(connection, x, y, z, teleportTicks);
             return display;
@@ -124,6 +141,9 @@ public final class PacketBlockDisplay {
         List<EntityData> data = new ArrayList<>();
         data.add(new EntityData(BLOCK_STATE, types.blockStateType, this.blockState));
         data.add(new EntityData(VIEW_RANGE, types.floatType, 4.0F));
+        if (this.brightness >= 0) {
+            data.add(new EntityData(BRIGHTNESS, types.varIntType, this.brightness));
+        }
         this.addTransform(data, types);
         PacketWrapper meta = PacketWrapper.create(ClientboundPackets1_19_4.SET_ENTITY_DATA, connection);
         meta.write(Types.VAR_INT, this.entityId);

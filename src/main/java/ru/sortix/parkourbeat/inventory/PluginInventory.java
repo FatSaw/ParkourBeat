@@ -38,16 +38,53 @@ public abstract class PluginInventory<P extends JavaPlugin> implements Inventory
     private final Map<Integer, Consumer<ClickEvent>> clickActions = new HashMap<>();
     private long openedAtMillis = 0L;
 
+    /**
+     * Кнопки нижней панели: сырой слот окна (за пределами сундука, то есть в
+     * инвентаре игрока) -> предмет. Их видит только клиент - см. {@link BottomPanelPackets}.
+     * Читается из сетевого потока, поэтому concurrent.
+     */
+    private final Map<Integer, ItemStack> bottomItems = new java.util.concurrent.ConcurrentHashMap<>();
+    private boolean bottomPushScheduled = false;
+
+    /**
+     * Меню рисует кнопки и на месте инвентаря игрока. Пока такое меню открыто, игрок
+     * видит в своих слотах кнопки меню (и пустоту там, где кнопок нет).
+     */
+    protected boolean usesBottomPanel() {
+        return false;
+    }
+
+    @Nullable
+    final ItemStack getBottomItem(int rawSlot) {
+        return this.bottomItems.get(rawSlot);
+    }
+
+    /**
+     * Заголовок (JSON), с которым окно создано, и текущий (после {@link #updateTitle}).
+     * Если меню поменяло заголовок ещё до открытия, при открытии он подставляется сразу.
+     */
+    private final String createdTitle;
+    private String currentTitle;
+
     protected PluginInventory(@NonNull P plugin, int rows, String lang, @NonNull Component title) {
         this.plugin = plugin;
         this.lang = lang;
         this.handle = plugin.getServer().createInventory(this, rows * 9, ru.sortix.parkourbeat.ui.MenuTranslator.translate(title, lang));
+        this.createdTitle = this.currentTitle = this.jsonTitle(title);
     }
 
     protected PluginInventory(@NonNull P plugin, @NonNull InventoryType type, String lang, @NonNull Component title) {
         this.plugin = plugin;
         this.lang = lang;
         this.handle = plugin.getServer().createInventory(this, type, ru.sortix.parkourbeat.ui.MenuTranslator.translate(title, lang));
+        this.createdTitle = this.currentTitle = this.jsonTitle(title);
+    }
+
+    /** Заголовок в JSON - так он и уходит клиенту в пакете открытия окна. */
+    @NonNull
+    private String jsonTitle(@NonNull Component title) {
+        return net.kyori.adventure.text.serializer.gson.GsonComponentSerializer.gson()
+            .serialize(ru.sortix.parkourbeat.ui.MenuTranslator.translate(title, this.lang));
     }
 
     /**
@@ -115,7 +152,15 @@ public abstract class PluginInventory<P extends JavaPlugin> implements Inventory
         if (themed != null || action == null) stack = themed;
         // Английский игрок - русские фразы из кода меню переводятся по словарю (ui/MenuTranslator).
         stack = ru.sortix.parkourbeat.ui.MenuTranslator.translate(stack, this.lang);
-        this.handle.setItem(slotIndex, ItemUtils.fixItalic(stack));
+        if (slotIndex >= this.handle.getSize()) {
+            // Слот нижней панели: в сундук не кладётся, уходит клиенту пакетами.
+            ItemStack fixed = ItemUtils.fixItalic(stack);
+            if (fixed == null) this.bottomItems.remove(slotIndex);
+            else this.bottomItems.put(slotIndex, fixed.clone());
+            this.scheduleBottomPush();
+        } else {
+            this.handle.setItem(slotIndex, ItemUtils.fixItalic(stack));
+        }
         if (stack == null) {
             if (action == null) this.clickActions.remove(slotIndex);
             else throw new IllegalArgumentException("Action must be null with null item");
@@ -128,11 +173,78 @@ public abstract class PluginInventory<P extends JavaPlugin> implements Inventory
     protected void clearInventory() {
         this.handle.clear();
         this.clickActions.clear();
+        if (!this.bottomItems.isEmpty()) {
+            this.bottomItems.clear();
+            this.scheduleBottomPush();
+        }
     }
 
     public void open(@NonNull Player player) {
         this.openedAtMillis = System.currentTimeMillis();
+        // Регистрируемся ДО открытия: первый же пакет с содержимым окна уйдёт уже с кнопками.
+        if (this.usesBottomPanel()) BottomPanelPackets.track(player, this);
+        BottomPanelPackets.forgetOpenWindow(player);
         player.openInventory(this.handle);
+        // Заголовок поменялся ещё до открытия - подставить его, как только окно откроется.
+        if (!this.currentTitle.equals(this.createdTitle)) this.sendTitleLater(player, 1);
+    }
+
+    /**
+     * Нижняя панель поменялась - переслать окно открывшим меню игрокам. Сервер шлёт
+     * настоящее содержимое, {@link BottomPanelPackets} подменяет его кнопками. Один раз
+     * за тик, сколько бы кнопок ни поменялось.
+     */
+    private void scheduleBottomPush() {
+        if (!this.usesBottomPanel()) return;
+        this.scheduleResync();
+    }
+
+    /** Переслать окно (и курсор) всем, у кого оно открыто, - один раз за тик. */
+    private void scheduleResync() {
+        if (this.bottomPushScheduled) return;
+        this.bottomPushScheduled = true;
+        this.plugin.getServer().getScheduler().runTask(this.plugin, () -> {
+            this.bottomPushScheduled = false;
+            for (org.bukkit.entity.HumanEntity viewer : this.handle.getViewers()) {
+                if (viewer instanceof Player player) player.updateInventory();
+            }
+        });
+    }
+
+    /**
+     * Сменить заголовок открытого окна, не закрывая его (на нём нарисован фон меню).
+     * Клиент перерисовывает окно на месте, курсор не прыгает.
+     */
+    protected void updateTitle(@NonNull Component title) {
+        String json = this.jsonTitle(title);
+        if (json.equals(this.currentTitle)) return;
+        this.currentTitle = json;
+        for (org.bukkit.entity.HumanEntity viewer : new java.util.ArrayList<>(this.handle.getViewers())) {
+            if (viewer instanceof Player player) this.sendTitle(player, 0);
+        }
+    }
+
+    /**
+     * На 1.16.5 у Bukkit нет смены заголовка открытого окна - её делает
+     * {@link BottomPanelPackets#sendWindowTitle} пакетом. Если пакет открытия окна ещё не
+     * прошёл (окно только что открыто), пробуем ещё пару раз через тик.
+     */
+    private void sendTitle(@NonNull Player player, int attempt) {
+        if (!player.isOnline() || player.getOpenInventory().getTopInventory() != this.handle) return;
+        if (BottomPanelPackets.sendWindowTitle(player, this.currentTitle)) return;
+        if (attempt < 3) this.sendTitleLater(player, attempt + 1);
+    }
+
+    private void sendTitleLater(@NonNull Player player, int attempt) {
+        this.plugin.getServer().getScheduler().runTask(this.plugin, () -> this.sendTitle(player, attempt));
+    }
+
+    /**
+     * true - Q над предметом в этом меню работает как клик колёсиком. Нужно там, где на
+     * колёсике висит действие: клиент шлёт клик колёсиком только в творческом режиме.
+     */
+    protected boolean dropKeyActsAsMiddleClick() {
+        return false;
     }
 
     protected final void handle(@NonNull InventoryClickEvent event) {
@@ -140,9 +252,15 @@ public abstract class PluginInventory<P extends JavaPlugin> implements Inventory
         // Клик, прилетевший сразу после открытия, почти наверняка «сквозной»
         // от предыдущего меню — игнорируем его.
         if (System.currentTimeMillis() - this.openedAtMillis < OPEN_CLICK_GRACE_MILLIS) return;
+        // Клиент сам «берёт» кликнутый предмет на курсор, а отменённый клик не всегда
+        // возвращает его назад. На кнопках из прозрачных предметов этого не видно, но с
+        // предметом на курсоре клиент перестаёт показывать подсказки (и рамки наведения).
+        // Поэтому после любого клика окно и курсор пересылаются заново (в любом меню:
+        // прозрачные кнопки теперь и там, где нет нижней панели).
+        this.scheduleResync();
         Consumer<ClickEvent> action = this.clickActions.get(event.getRawSlot());
         if (action == null) return;
-        ClickEvent clickEvent = ClickEvent.newInstance(event);
+        ClickEvent clickEvent = ClickEvent.newInstance(event, this.dropKeyActsAsMiddleClick());
         if (clickEvent == null) return;
         try {
             action.accept(clickEvent);
@@ -163,7 +281,17 @@ public abstract class PluginInventory<P extends JavaPlugin> implements Inventory
     }
 
     protected final void handle(@NonNull InventoryCloseEvent event) {
-        this.onClose((Player) event.getPlayer());
+        Player player = (Player) event.getPlayer();
+        if (this.usesBottomPanel()) {
+            BottomPanelPackets.untrack(player, this);
+            // В инвентаре клиента остались кнопки меню - вернуть ему настоящие вещи.
+            // Через тик: если следом открылось другое меню, оно пришлёт своё окно само,
+            // а этот пакет просто повторит его содержимое.
+            this.plugin.getServer().getScheduler().runTask(this.plugin, () -> {
+                if (player.isOnline()) player.updateInventory();
+            });
+        }
+        this.onClose(player);
     }
 
     protected void onClose(@NonNull Player player) {

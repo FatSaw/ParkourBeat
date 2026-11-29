@@ -47,7 +47,7 @@ public class LyricsMenu extends ParkourBeatInventory {
     public LyricsMenu(@NonNull ParkourBeat plugin, String lang, @NonNull EditActivity activity) {
         super(plugin, 6, lang, Glyphs.menuTitle((char) (0xE570 + Glyphs.localeSet(lang)),
             Icons.Icon.CHAT.component().append(Component.text(" "))
-                .append(PbText.of("&f" + t(lang, "Шоу из субтитров", "Lyrics show", "Шоу із субтитрів")))));
+                .append(PbText.of("&f" + t(lang, "Субтитры", "Subtitles", "Субтитри")))));
         this.activity = activity;
         this.settings = activity.getLevel().getLevelSettings().getGameSettings();
         this.render();
@@ -57,9 +57,9 @@ public class LyricsMenu extends ParkourBeatInventory {
         this.clearInventory();
         List<LyricCue> cues = cues(this.settings);
 
-        this.setItem(13, this.item(8615, false, "<i:arrow_right> &f" + t(this.lang, "Загрузить субтитры", "Upload lyrics", "Завантажити субтитри"), List.of(
+        this.setItem(13, this.item(8615, false, "<i:arrow_right> &f" + t(this.lang, "Загрузить субтитры", "Upload subtitles", "Завантажити субтитри"), List.of(
             "&7" + t(this.lang, "Пришлите в чат ссылку на трек Spotify", "Send a Spotify track link", "Надішліть у чат посилання на трек Spotify"),
-            "&7" + t(this.lang, "или прямую ссылку на файл субтитров.", "or a direct link to a lyrics file.", "або пряме посилання на файл субтитрів."),
+            "&7" + t(this.lang, "или прямую ссылку на файл субтитров.", "or a direct link to a subtitles file.", "або пряме посилання на файл субтитрів."),
             "&8" + t(this.lang, "Залить файл: tmpfiles.org", "Upload a file: tmpfiles.org", "Залити файл: tmpfiles.org"),
             "",
             "<i:warn> &e" + t(this.lang, "Таймкоды должны быть ТОЧНЫМИ:", "Timecodes must be EXACT:", "Таймкоди мають бути ТОЧНИМИ:"),
@@ -74,7 +74,7 @@ public class LyricsMenu extends ParkourBeatInventory {
 
         List<String> info = new ArrayList<>();
         if (cues.isEmpty()) {
-            info.add("&8" + t(this.lang, "Субтитры не загружены", "No lyrics uploaded", "Субтитри не завантажені"));
+            info.add("&8" + t(this.lang, "Субтитры не загружены", "No subtitles uploaded", "Субтитри не завантажені"));
         } else {
             info.add("&7" + t(this.lang, "Фраз: ", "Lines: ", "Фраз: ") + "&f" + cues.size());
             info.add("&7" + t(this.lang, "С ", "From ", "З ") + "&f" + LyricsParser.format(cues.get(0).start)
@@ -89,7 +89,7 @@ public class LyricsMenu extends ParkourBeatInventory {
             "<i:info> &f" + t(this.lang, "Что загружено", "Loaded", "Що завантажено"), info), null);
 
         this.setItem(15, this.item(Icons.Button.TRASH.modelData(Icons.ButtonState.NORMAL), this.deleteArmed,
-            "&c" + t(this.lang, "Удалить субтитры", "Delete lyrics", "Видалити субтитри"),
+            "&c" + t(this.lang, "Удалить субтитры", "Delete subtitles", "Видалити субтитри"),
             List.of(this.deleteArmed ? "&c" + t(this.lang, "Нажмите ещё раз для удаления", "Click again to delete", "Натисніть ще раз для видалення")
                 : "<i:lmb> &7" + t(this.lang, "Нажмите, чтобы удалить", "Click to delete", "Натисніть, щоб видалити"))),
             cues.isEmpty() ? null : e -> {
@@ -142,9 +142,62 @@ public class LyricsMenu extends ParkourBeatInventory {
                 });
         }
 
+        int color = this.settings.getLyricsColor();
+        int shown = color < 0 ? LyricsPlayer.defaultColor(current) : color;
+        List<String> colorLore = new ArrayList<>();
+        colorLore.add("&7" + t(this.lang, "Сейчас: ", "Now: ", "Зараз: ") + String.format("&#%06X", shown) + "████ "
+            + (color < 0 ? "&8" + t(this.lang, "как у стиля", "style default", "як у стилю") : String.format("&f#%06X", color)));
+        colorLore.add("");
+        colorLore.add("<i:lmb> &7" + t(this.lang, "Выбрать цвет", "Pick a color", "Обрати колір"));
+        if (color >= 0) colorLore.add("<i:rmb> &7" + t(this.lang, "Вернуть цвет стиля", "Back to style color", "Повернути колір стилю"));
+        this.setItem(43, this.item(8627, false, "&f" + t(this.lang, "Цвет текста", "Text color", "Колір тексту"), colorLore), e -> {
+            if (!e.isLeft()) {
+                if (this.settings.getLyricsColor() < 0) return;
+                this.settings.setLyricsColor(-1);
+                this.plugin.get(LevelsManager.class).saveGameSettings(this.settings);
+                UiSounds.toggle(e.getPlayer());
+                this.render();
+                return;
+            }
+            this.pickColor(e.getPlayer(), shown);
+        });
+        // Полоска на кнопке красится цветом из NBT. setItem пересобирает ItemMeta и теряет
+        // его, поэтому красим уже лежащий в меню предмет.
+        org.bukkit.inventory.Inventory inventory = this.getInventory();
+        ItemStack placed = inventory.getItem(43);
+        if (placed != null) inventory.setItem(43, ru.sortix.parkourbeat.item.ItemTint.withColor(placed, shown));
+
         this.setItem(45, ItemUtils.modifyMeta(Icons.Button.ARROW_LEFT.item(Icons.ButtonState.NORMAL),
                 m -> m.displayName(PbText.item("&f" + t(this.lang, "Назад", "Back", "Назад")))),
             e -> new EditorMainMenu(this.plugin, this.lang, this.activity).open(e.getPlayer()));
+    }
+
+    /** Окно палитры; без окна (старый клиент) - палитра в чате, ответ HEX в чат. */
+    private void pickColor(@NonNull Player player, int current) {
+        java.util.function.Consumer<Integer> apply = rgb -> {
+            this.settings.setLyricsColor(rgb);
+            this.plugin.get(LevelsManager.class).saveGameSettings(this.settings);
+            UiSounds.toggle(player);
+            new LyricsMenu(this.plugin, this.lang, this.activity).open(player);
+        };
+        String title = t(this.lang, "Цвет субтитров", "Subtitles color", "Колір субтитрів");
+        if (ru.sortix.parkourbeat.ui.dialog.Pickers.color(this.plugin, player, title, current, apply)) return;
+        player.closeInventory();
+        PlayersInputManager manager = this.plugin.get(PlayersInputManager.class);
+        if (manager.isInputRequested(player)) return;
+        ru.sortix.parkourbeat.utils.ChatColorPalette.sendChatPalette(player);
+        manager.requestChatInput(player, 20 * 60).thenAccept(message -> {
+            if (message == null) return;
+            String hex = message.trim().replace("#", "");
+            this.plugin.getServer().getScheduler().runTask(this.plugin, () -> {
+                try {
+                    if (hex.length() != 6) throw new NumberFormatException();
+                    apply.accept(Integer.parseInt(hex, 16));
+                } catch (NumberFormatException ex) {
+                    UiSounds.deny(player);
+                }
+            });
+        });
     }
 
     private void requestUrl(@NonNull Player player) {
@@ -153,7 +206,7 @@ public class LyricsMenu extends ParkourBeatInventory {
         if (manager.isInputRequested(player)) return;
         player.sendMessage(PbText.of("<i:chat> &f" + t(this.lang,
             "Пришлите ссылку на трек Spotify или ссылку на файл субтитров (LRC, SRT, VTT, ASS).",
-            "Send a Spotify track link or a link to a lyrics file (LRC, SRT, VTT, ASS).",
+            "Send a Spotify track link or a link to a subtitles file (LRC, SRT, VTT, ASS).",
             "Надішліть посилання на трек Spotify або на файл субтитрів (LRC, SRT, VTT, ASS).")));
         player.sendMessage(PbText.of("<i:globe> &7" + t(this.lang,
             "Залить файл и получить ссылку быстрее всего на &fhttps://tmpfiles.org",
@@ -189,7 +242,7 @@ public class LyricsMenu extends ParkourBeatInventory {
                     for (LyricCue cue : result) stored.add(cue.serialize());
                     this.settings.setLyricsCues(stored);
                     this.plugin.get(LevelsManager.class).saveGameSettings(this.settings);
-                    player.sendMessage(PbText.of("<i:check> &a" + t(this.lang, "Субтитры загружены: ", "Lyrics uploaded: ", "Субтитри завантажені: ")
+                    player.sendMessage(PbText.of("<i:check> &a" + t(this.lang, "Субтитры загружены: ", "Subtitles uploaded: ", "Субтитри завантажені: ")
                         + "&f" + result.size() + " " + t(this.lang, "фраз", "lines", "фраз")));
                     UiSounds.play(player, UiSounds.Kind.OPEN, 0.7F);
                     new LyricsMenu(this.plugin, this.lang, this.activity).open(player);

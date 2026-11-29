@@ -22,6 +22,8 @@ import java.util.List;
  * <pre>
  *   ОЧКИ     [классика][мини][выкл]     - «+300» крупно в сабтайтле / мелко в актионбаре / нет
  *   ПЛАШКА   [вкл][выкл]                - ВЕЛИКОЛЕПНО / ОТЛИЧНО ... в актионбаре
+ *   ...
+ *   СУБТИТРЫ [вкл][выкл]                - слова песни на уровнях (то же, что /subtitles)
  *   [<-]
  * </pre>
  */
@@ -86,6 +88,25 @@ public class HudSettingsMenu extends ParkourBeatInventory {
             t(this.lang, "Логотип: статичный", "Logo: static", "Логотип: статичний"),
             t(this.lang, "&7Логотип без анимации", "&7Logo without animation", "&7Логотип без анімації"),
             () -> HudSettings.setLogo(this.viewer, false));
+
+        ru.sortix.parkourbeat.player.PlayerSettingsManager settings =
+            this.plugin.get(ru.sortix.parkourbeat.player.PlayerSettingsManager.class);
+        boolean subtitles = !settings.areSubtitlesHidden(this.viewer.getUniqueId());
+        this.option(40, Icons.Button.SWITCH_ON.modelData(Icons.ButtonState.NORMAL), subtitles,
+            t(this.lang, "Субтитры: вкл", "Subtitles: on", "Субтитри: увімк"),
+            t(this.lang, "&7Слова песни на уровнях с субтитрами", "&7Song words on levels with subtitles",
+                "&7Слова пісні на рівнях із субтитрами"),
+            () -> {
+                settings.setSubtitlesHidden(this.viewer.getUniqueId(), false);
+                settings.save();
+            });
+        this.option(41, Icons.Button.SWITCH_OFF.modelData(Icons.ButtonState.NORMAL), !subtitles,
+            t(this.lang, "Субтитры: выкл", "Subtitles: off", "Субтитри: вимк"),
+            t(this.lang, "&7Без субтитров песен", "&7No song subtitles", "&7Без субтитрів пісень"),
+            () -> {
+                settings.setSubtitlesHidden(this.viewer.getUniqueId(), true);
+                settings.save();
+            });
 
         this.setItem(45, ItemUtils.modifyMeta(Icons.Button.ARROW_LEFT.item(Icons.ButtonState.NORMAL), meta ->
                 meta.displayName(Lang.item(this.lang, "inventory.common.back"))),

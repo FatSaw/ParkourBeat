@@ -52,15 +52,27 @@ public class PlayActivity extends UserActivity {
     private final boolean isEditorGame;
     private final CustomPhysicsManager physicsManager;
 
-    private static final long JUMP_COOLDOWN_MILLIS = 120L;
+    // ВСЕ ОКНА ПРЫЖКА СЧИТАЮТСЯ В ПАКЕТАХ ДВИЖЕНИЯ, А НЕ В МИЛЛИСЕКУНДАХ СЕРВЕРА.
+    //
+    // Клиент шлёт пакет движения ровно раз в свой тик, а до сервера они идут как
+    // получится: при большом пинге - пачками после подвисания. По часам сервера два
+    // настоящих прыжка из пачки отделяют миллисекунды, второй попадал в «кулдаун» и
+    // отбрасывался, а кольцо через пару блоков уходило в промах. В пакетах же между
+    // ними столько тиков, сколько было у игрока на самом деле - как на старом PB.
+    /** Не раньше чем через 2 тика клиента после прошлого прыжка (было 120 мс). */
+    private static final int JUMP_COOLDOWN_MOVES = 2;
+    /** Подтверждение прыжка сервером живёт 5 тиков клиента (было 250 мс). */
+    private static final int CONFIRMED_JUMP_MOVES = 5;
     private boolean jumping = false;
-    private long lastJumpAt = 0L;
+    /** Счётчик пакетов движения в забеге (тики клиента). */
+    private long moveCount = 0L;
+    private long lastJumpMove = Long.MIN_VALUE / 2;
 
     /**
      * Сервер подтвердил настоящий прыжок. Действует короткое окно, потому что событие
      * прилетает в том же тике, что и движение вверх.
      */
-    private long confirmedJumpUntil = 0L;
+    private long confirmedJumpUntilMove = Long.MIN_VALUE / 2;
     /**
      * Кандидат в прыжки: движение вверх есть, но подтверждения ещё нет.
      * Позиция запоминается на момент отрыва — оценивать надо именно её, а не точку
@@ -198,6 +210,27 @@ public class PlayActivity extends UserActivity {
     }
 
     @NonNull
+    /**
+     * На уровне есть субтитры - подсказать, как их выключить. Только в обычной игре
+     * (не в тесте строителя) и только если они у игрока включены. Чуть позже входа,
+     * чтобы строчку не смыло сообщениями о заходе.
+     */
+    private void suggestSubtitlesToggle() {
+        if (this.isEditorGame) return;
+        if (this.level.getLevelSettings().getGameSettings().getLyricsCues().isEmpty()) return;
+        ru.sortix.parkourbeat.player.PlayerSettingsManager settings =
+            this.plugin.get(ru.sortix.parkourbeat.player.PlayerSettingsManager.class);
+        if (settings.areSubtitlesHidden(this.player.getUniqueId())) return;
+        Player target = this.player;
+        this.plugin.getServer().getScheduler().runTaskLater(this.plugin, () -> {
+            if (!target.isOnline() || this.plugin.get(ru.sortix.parkourbeat.activity.ActivityManager.class).getActivity(target) != this) return;
+            target.sendMessage(ru.sortix.parkourbeat.utils.lang.Lang.text(target, "subtitles.join")
+                .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/subtitles"))
+                .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
+                    ru.sortix.parkourbeat.utils.lang.Lang.text(target, "subtitles.hover"))));
+        }, 40L);
+    }
+
     public static CompletableFuture<PlayActivity> createAsync(@NonNull ParkourBeat plugin,
                                                               @NonNull Player player,
                                                               @NonNull UUID levelId,
@@ -241,6 +274,7 @@ public class PlayActivity extends UserActivity {
 
     @Override
     public void startActivity() {
+        this.suggestSubtitlesToggle();
         physicsManager.addPlayer(player, level);
         this.game.refreshModifiers();
         this.game.resetLevelGame(LangOptions.level_play_title_preparing.getComponent(player), null, false);
@@ -309,7 +343,7 @@ public class PlayActivity extends UserActivity {
         this.pendingJumpTicks = 0;
         this.pendingJumpSpecialBounce = false;
         this.lastJumpSpecialBounce = false;
-        this.confirmedJumpUntil = 0L;
+        this.confirmedJumpUntilMove = Long.MIN_VALUE / 2;
         this.portalHardGraceUntil = 0L;
 
         this.plugin.getServer().getScheduler().runTask(this.plugin, this.game::applyAutoLook);
@@ -450,6 +484,17 @@ public class PlayActivity extends UserActivity {
 
     /** Уровень двумерный: обычная логика забега к нему не применяется вообще. */
     /** Карта «Копателя»: забег там ведёт свой менеджер, обычная логика ему только мешает. */
+    /** Игрок сдвинулся по горизонтали в сторону взгляда (нажал вперёд, а не назад или вбок). */
+    private boolean isStepForward(@NonNull Location anchor, @NonNull Location to) {
+        double dx = to.getX() - anchor.getX();
+        double dz = to.getZ() - anchor.getZ();
+        double length = Math.sqrt(dx * dx + dz * dz);
+        if (length < 0.02D) return false;
+        double yaw = Math.toRadians(to.getYaw());
+        double lookX = -Math.sin(yaw), lookZ = Math.cos(yaw);
+        return (dx * lookX + dz * lookZ) / length > 0.5D;
+    }
+
     private boolean isDigger() {
         return ru.sortix.parkourbeat.digger.DiggerManager.isDigger(this.getLevel());
     }
@@ -493,6 +538,14 @@ public class PlayActivity extends UserActivity {
             Location anchor = this.game.getCheckpointPauseAnchor();
             Location to = event.getTo();
             double floorY = this.game.getCheckpointPauseFloorY();
+            // Шаг вперёд снимает паузу: забег и музыка трогаются с него. Вперёд - туда, куда
+            // смотрит игрок (нажал W). Поворот мышью позицию не меняет и паузу не снимает.
+            // Первые доли секунды после телепорта не считаются: пакеты ещё несут место смерти.
+            if (anchor != null && to != null && this.game.isWaitingForCheckpointMove()
+                && this.game.getCheckpointPauseElapsed() >= 250L && this.isStepForward(anchor, to)) {
+                this.game.resumeFromCheckpointPause();
+                return;
+            }
             if (anchor != null && to != null
                 && (to.getX() != anchor.getX()
                 || to.getZ() != anchor.getZ()
@@ -556,7 +609,7 @@ public class PlayActivity extends UserActivity {
             event.setCancelled(true);
             return;
         }
-        this.confirmedJumpUntil = System.currentTimeMillis() + 250L;
+        this.confirmedJumpUntilMove = this.moveCount + CONFIRMED_JUMP_MOVES;
 
         if (this.pendingJumpLocation != null) {
             Location candidate = this.pendingJumpLocation;
@@ -571,6 +624,7 @@ public class PlayActivity extends UserActivity {
         Location from = event.getFrom();
         Location to = event.getTo();
         if (to == null) return;
+        this.moveCount++;
 
         boolean movingUp = to.getY() > from.getY();
         boolean onGround = this.player.isOnGround();
@@ -613,15 +667,14 @@ public class PlayActivity extends UserActivity {
         }
         if (this.jumping || !movingUp) return;
 
-        long now = System.currentTimeMillis();
-        if (now - this.lastJumpAt < JUMP_COOLDOWN_MILLIS) return;
+        if (this.moveCount - this.lastJumpMove < JUMP_COOLDOWN_MOVES) return;
         this.jumping = true;
 
         Location candidate = this.player.getLocation().clone();
         boolean specialBounce = this.detectSpecialBounce();
 
         // Прыжок уже подтверждён сервером в этом же тике — ждать нечего.
-        if (now < this.confirmedJumpUntil) {
+        if (this.moveCount <= this.confirmedJumpUntilMove) {
             this.lastJumpSpecialBounce = specialBounce;
             this.commitJump(candidate);
             return;
@@ -637,7 +690,7 @@ public class PlayActivity extends UserActivity {
      * Засчитать прыжок из точки отрыва: найти ближайший триггер и оценить попадание.
      */
     private void commitJump(@NonNull Location playerLoc) {
-        this.lastJumpAt = System.currentTimeMillis();
+        this.lastJumpMove = this.moveCount;
         this.jumping = true;
         this.lastPlayerJumpLocation = playerLoc.clone();
 
@@ -795,6 +848,24 @@ public class PlayActivity extends UserActivity {
         return Math.hypot(px - cx, pz - cz);
     }
 
+    /**
+     * Промах у игрока с большим пингом - в консоль, с причиной. Чтобы по жалобе «при пинге
+     * дают миссы» было видно, какая проверка их выдаёт.
+     */
+    private void logMiss(@NonNull String reason) {
+        int ping;
+        try {
+            ping = this.plugin.get(ru.sortix.parkourbeat.player.PingManager.class).getPing(this.player);
+        } catch (Throwable t) {
+            ping = -1;
+        }
+        if (ping < 150) return;
+        Location l = this.player.getLocation();
+        this.plugin.getLogger().info(String.format(java.util.Locale.ROOT,
+            "[PB-miss] %s ping=%d: %s; at %.2f %.2f %.2f, пакет #%d, прыжок #%d",
+            this.player.getName(), ping, reason, l.getX(), l.getY(), l.getZ(), this.moveCount, this.lastJumpMove));
+    }
+
     private void handleMissOrSpecialCases() {
         org.bukkit.util.BoundingBox pBox = this.player.getBoundingBox();
 
@@ -828,6 +899,7 @@ public class PlayActivity extends UserActivity {
         if (this.isJudgementImmune()) return;
 
         if (!isHeadHitter && !isSpecialBounce) {
+            this.logMiss("прыжок не у кольца");
             this.game.registerJump(JumpResult.MISS);
             this.plugin.get(ru.sortix.parkourbeat.replay.ReplayManager.class).recordJump(this.player, JumpResult.MISS);
             if (!this.isEditorGame) {
@@ -882,6 +954,8 @@ public class PlayActivity extends UserActivity {
                     * JumpTriggerEvaluator.frontOkRadius(difficulty);
 
                 if (!grace && wasReachable) {
+                    this.logMiss(String.format(java.util.Locale.ROOT, "кольцо %d пройдено без прыжка (ушёл на %.2f)",
+                        this.nextTriggerIndex, passedBy));
                     this.game.registerJump(JumpResult.MISS);
                     this.plugin.get(ru.sortix.parkourbeat.replay.ReplayManager.class).recordJump(this.player, JumpResult.MISS);
                     if (!this.isEditorGame) {
@@ -1034,6 +1108,13 @@ public class PlayActivity extends UserActivity {
     public void onTick() {
         if (this.isTwoD()) return;
         if (this.isDigger()) return;
+
+        // Практика: полёт включён всегда. Подготовка уровня, рестарт и откат ставят режим
+        // игры заново и тем самым снимают полёт - сразу возвращаем его.
+        if (!this.isEditorGame && this.game.hasModifier(Modifier.PRACTICE) && !this.player.getAllowFlight()) {
+            this.player.setAllowFlight(true);
+            this.player.setFlying(true);
+        }
 
         this.recordReplayFrame();
         this.checkFallZones();

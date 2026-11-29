@@ -67,6 +67,7 @@ public class ParkourBeat extends JavaPlugin {
         ru.sortix.parkourbeat.game.movement.GameMoveHandler.BACKWARD_TOLERANCE =
             this.getConfig().getDouble("backward_tolerance", 0.0D);
         ru.sortix.parkourbeat.world.AutoLookSettings.load(this);
+        ru.sortix.parkourbeat.path.TrailPathSettings.load(this);
         ru.sortix.parkourbeat.twod.TwoDTuning.load(this);
         ru.sortix.parkourbeat.digger.DiggerTuning.load(this.getConfig().getConfigurationSection("digger"));
         this.registerAllCommands();
@@ -90,6 +91,8 @@ public class ParkourBeat extends JavaPlugin {
 
     private void registerAllManagers() {
         this.registerManager(ItemsManager::new);
+        // Кнопки меню на месте инвентаря игрока (нижняя панель списка уровней).
+        this.registerManager(ru.sortix.parkourbeat.inventory.BottomPanelPackets::new);
         this.registerManager(CustomTexturesManager::new);
         this.registerManager(ru.sortix.parkourbeat.activity.EditorSessionsManager::new);
         this.registerManager(PlayersCollisionManager::new);
@@ -114,6 +117,10 @@ public class ParkourBeat extends JavaPlugin {
         this.registerManager(ru.sortix.parkourbeat.digger.DiggerManager::new);
         this.registerManager(ru.sortix.parkourbeat.tutorial.TutorialManager::new);
         this.registerManager(ru.sortix.parkourbeat.player.PingManager::new);
+        this.registerManager(ru.sortix.parkourbeat.player.music.LobbyMusic::new);
+        this.registerManager(ru.sortix.parkourbeat.event.HalloweenBadges::new);
+        this.registerManager(ru.sortix.parkourbeat.ui.dialog.Dialogs::new);
+        this.registerManager(ru.sortix.parkourbeat.fog.FogManager::new);
         this.registerManager(ru.sortix.parkourbeat.inventory.LobbyItems::new);
         this.registerManager(ru.sortix.parkourbeat.rating.StatisticsManager::new);
         this.registerManager(ru.sortix.parkourbeat.stats.StatResetRequestManager::new);
@@ -125,12 +132,21 @@ public class ParkourBeat extends JavaPlugin {
         this.registerManager(ru.sortix.parkourbeat.player.PlayerSettingsManager::new);
         this.registerManager(ru.sortix.parkourbeat.player.AfkManager::new);
         this.registerManager(ru.sortix.parkourbeat.replay.ReplayManager::new);
+        this.registerManager(ru.sortix.parkourbeat.player.NoClipManager::new);
         this.registerManager(ru.sortix.parkourbeat.levels.AutoDoorsManager::new);
         this.registerManager(ru.sortix.parkourbeat.player.music.MusicVolumeListener::new);
         this.registerManager(ru.sortix.parkourbeat.inventory.HeadCache::new);
         this.registerManager(ru.sortix.parkourbeat.player.friends.FriendsManager::new);
         this.registerManager(ru.sortix.parkourbeat.boards.BoardsManager::new);
         this.registerManager(ru.sortix.parkourbeat.player.scoreboard.ScoreboardManager::new);
+        // Декор (голограммы, блоки, мобы только у клиентов), его инструменты и action-зоны.
+        this.registerManager(ru.sortix.parkourbeat.decor.DecorManager::new);
+        this.registerManager(ru.sortix.parkourbeat.decor.DecorTools::new);
+        this.registerManager(ru.sortix.parkourbeat.decor.DecorEditMode::new);
+        this.registerManager(ru.sortix.parkourbeat.decor.EditorPlayerScale::new);
+        this.registerManager(ru.sortix.parkourbeat.decor.HoloCommand::new);
+        this.registerManager(ru.sortix.parkourbeat.decor.CreativeToolSpoof::new);
+        this.registerManager(ru.sortix.parkourbeat.decor.EditorGhost::new);
 
         // Реплеи переживают обрезку истории: без этой связки строка забега исчезала
         // раньше файла, и запись становилась недоступной.
@@ -173,6 +189,7 @@ public class ParkourBeat extends JavaPlugin {
         liteCommands = LiteBukkitFactory.builder(getName().toLowerCase(Locale.ROOT), this)
             .commands(
                 new CommandConvertData(this),
+
                 new CommandCreate(this),
                 new CommandDelete(this),
                 new CommandEdit(this),
@@ -205,7 +222,15 @@ public class ParkourBeat extends JavaPlugin {
                 new CommandDebugMode(this),
                 new CommandBypassPrivate(this),
                 new CommandFriend(this),
-                new CommandTpToggle(this)
+                new CommandTpToggle(this),
+                new ru.sortix.parkourbeat.commands.CommandDecor(this),
+                new ru.sortix.parkourbeat.commands.CommandHalloween(this),
+                new ru.sortix.parkourbeat.commands.CommandAtmosphere(this),
+                new ru.sortix.parkourbeat.commands.CommandPathTrail(this),
+                new ru.sortix.parkourbeat.commands.CommandNoClip(this),
+                new ru.sortix.parkourbeat.commands.CommandLvlSpawn(this),
+                new ru.sortix.parkourbeat.commands.CommandLvlFinish(this),
+                new ru.sortix.parkourbeat.commands.CommandSubtitles(this)
             )
             .argument(GameSettings.class, ArgumentKey.of("settings-console-owning"), new GameSettingsArgumentResolver(get(LevelsManager.class), false, true, true))
             .argument(GameSettings.class, ArgumentKey.of("settings-players-owning"), new GameSettingsArgumentResolver(get(LevelsManager.class), true, false, true))
@@ -232,6 +257,15 @@ public class ParkourBeat extends JavaPlugin {
         this.registerListener(InventoriesListener::new);
         this.registerListener(PhysicsListener::new);
         this.registerListener(WorldEditGuardListener::new);
+        this.registerListener(ru.sortix.parkourbeat.worldedit.SchematicUpgradeListener::new);
+        ru.sortix.parkourbeat.light.LightZones.install(this);
+        // Через тик: после PB Blocks, который тоже подменяет обработчики частиц в ViaVersion.
+        this.getServer().getScheduler().runTask(this, () -> {
+            if (this.getServer().getPluginManager().isPluginEnabled("ViaVersion")) {
+                ru.sortix.parkourbeat.via.ViaPacketGuard.install(this.getLogger());
+                ru.sortix.parkourbeat.via.PacketSizeGuard.install(this);
+            }
+        });
         this.registerListener(ru.sortix.parkourbeat.listeners.LobbyItemsListener::new);
         this.registerListener(ru.sortix.parkourbeat.listeners.StatisticsListener::new);
         this.registerListener(ru.sortix.parkourbeat.listeners.PrivateLevelGuardListener::new);

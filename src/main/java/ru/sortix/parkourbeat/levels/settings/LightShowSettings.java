@@ -59,6 +59,74 @@ public class LightShowSettings {
     private final List<BiomeZone> biomeZones = new ArrayList<>();
     private final List<JumpZone> jumpZones = new ArrayList<>();
     private final List<ParticleColorCue> particleColorCues = new ArrayList<>();
+    private final List<FogCue> fogCues = new ArrayList<>();
+    /** Свои цвета неба на весь уровень (цвет неба, закат, солнце). null - обычное небо. */
+    @Getter
+    private @Nullable ru.sortix.parkourbeat.fog.SkyLook baseSkyLook = null;
+
+    public void setBaseSkyLook(@Nullable ru.sortix.parkourbeat.fog.SkyLook look) {
+        this.baseSkyLook = look == null || look.isEmpty() ? null : look;
+        this.revision++;
+    }
+
+    /** Туман на весь уровень (кнопка «Туман» в секции «Декор»). null - нет. */
+    @Getter
+    private @Nullable ru.sortix.parkourbeat.fog.LevelFog baseFog = null;
+
+    public void setBaseFog(@Nullable ru.sortix.parkourbeat.fog.LevelFog baseFog) {
+        this.baseFog = baseFog;
+        this.revision++;
+    }
+
+    /**
+     * Туман, который был до выключения кнопкой. Хранится вместе с уровнем, чтобы при
+     * включении вернулись те же цвет и дальность, а не туман по умолчанию.
+     */
+    @Getter
+    private @Nullable ru.sortix.parkourbeat.fog.LevelFog disabledBaseFog = null;
+
+    public void setDisabledBaseFog(@Nullable ru.sortix.parkourbeat.fog.LevelFog fog) {
+        this.disabledBaseFog = fog;
+    }
+
+    @NonNull
+    public List<FogCue> getFogCues() {
+        return Collections.unmodifiableList(this.fogCues);
+    }
+
+    public int getFogCuesAmount() {
+        return this.fogCues.size();
+    }
+
+    public boolean addFogCue(@NonNull FogCue cue) {
+        return this.add(this.fogCues, cue);
+    }
+
+    public boolean removeFogCue(@NonNull FogCue cue) {
+        this.revision++;
+        return this.fogCues.remove(cue);
+    }
+
+    /** Вспышки на весь экран. */
+    private final List<ScreenFlashCue> screenFlashes = new ArrayList<>();
+
+    @NonNull
+    public List<ScreenFlashCue> getScreenFlashes() {
+        return Collections.unmodifiableList(this.screenFlashes);
+    }
+
+    public int getScreenFlashesAmount() {
+        return this.screenFlashes.size();
+    }
+
+    public boolean addScreenFlash(@NonNull ScreenFlashCue cue) {
+        return this.add(this.screenFlashes, cue);
+    }
+
+    public boolean removeScreenFlash(@NonNull ScreenFlashCue cue) {
+        this.revision++;
+        return this.screenFlashes.remove(cue);
+    }
     private final List<FallZone> fallZones = new ArrayList<>();
     private final List<Portal> portals = new ArrayList<>();
     private final List<AutoDoor> autoDoors = new ArrayList<>();
@@ -449,6 +517,8 @@ public class LightShowSettings {
         this.biomeZones.sort(byStart);
         this.jumpZones.sort(byStart);
         this.particleColorCues.sort(byStart);
+        this.fogCues.sort(byStart);
+        this.screenFlashes.sort(byStart);
         this.fallZones.sort(byStart);
         this.wonderEffects.sort(byStart);
         this.lampWalls.sort(byStart);
@@ -469,6 +539,18 @@ public class LightShowSettings {
         return result;
     }
 
+    /** Свои цвета неба прямо перед вставкой (с учётом «как раньше» у вставок). */
+    @Nullable
+    public ru.sortix.parkourbeat.fog.SkyLook getSkyLookBefore(@NonNull LightShowCue cue) {
+        this.sort();
+        ru.sortix.parkourbeat.fog.SkyLook result = this.baseSkyLook;
+        for (LightShowCue current : this.skyCues) {
+            if (current == cue) break;
+            if (current.getLook() != null) result = current.getLook();
+        }
+        return result;
+    }
+
     @NonNull
     public LightShowSettings copy() {
         LightShowSettings result = new LightShowSettings();
@@ -484,6 +566,11 @@ public class LightShowSettings {
         for (BiomeZone zone : this.biomeZones) result.biomeZones.add(zone.copy());
         for (JumpZone zone : this.jumpZones) result.jumpZones.add(zone.copy());
         for (ParticleColorCue cue : this.particleColorCues) result.particleColorCues.add(cue.copy());
+        for (FogCue cue : this.fogCues) result.fogCues.add(cue.copy());
+        for (ScreenFlashCue cue : this.screenFlashes) result.screenFlashes.add(cue.copy());
+        result.baseFog = this.baseFog;
+        result.disabledBaseFog = this.disabledBaseFog;
+        result.baseSkyLook = this.baseSkyLook;
         for (FallZone zone : this.fallZones) result.fallZones.add(zone.copy());
         for (Portal portal : this.portals) result.portals.add(portal.copy());
         for (AutoDoor door : this.autoDoors) result.autoDoors.add(door.copy());
@@ -541,6 +628,11 @@ public class LightShowSettings {
         writeList(section, "biome_zones", this.biomeZones, BiomeZone::serialize);
         writeList(section, "jump_zones", this.jumpZones, JumpZone::serialize);
         writeList(section, "particle_color_cues", this.particleColorCues, ParticleColorCue::serialize);
+        writeList(section, "fog_cues", this.fogCues, FogCue::serialize);
+        writeList(section, "screen_flashes", this.screenFlashes, ScreenFlashCue::serialize);
+        section.set("base_fog", this.baseFog == null ? null : this.baseFog.serialize());
+        section.set("base_fog_disabled", this.disabledBaseFog == null ? null : this.disabledBaseFog.serialize());
+        section.set("base_sky_look", this.baseSkyLook == null ? null : this.baseSkyLook.serialize());
         writeList(section, "fall_zones", this.fallZones, FallZone::serialize);
         writeList(section, "portals", this.portals, Portal::serialize);
         writeList(section, "auto_doors", this.autoDoors, AutoDoor::serialize);
@@ -578,6 +670,11 @@ public class LightShowSettings {
         readList(section, "biome_zones", result.biomeZones, BiomeZone::deserialize);
         readList(section, "jump_zones", result.jumpZones, JumpZone::deserialize);
         readList(section, "particle_color_cues", result.particleColorCues, ParticleColorCue::deserialize);
+        readList(section, "fog_cues", result.fogCues, FogCue::deserialize);
+        readList(section, "screen_flashes", result.screenFlashes, ScreenFlashCue::deserialize);
+        result.baseFog = ru.sortix.parkourbeat.fog.LevelFog.deserialize(section.getString("base_fog"));
+        result.disabledBaseFog = ru.sortix.parkourbeat.fog.LevelFog.deserialize(section.getString("base_fog_disabled"));
+        result.baseSkyLook = ru.sortix.parkourbeat.fog.SkyLook.deserialize(section.getString("base_sky_look"));
         readList(section, "fall_zones", result.fallZones, FallZone::deserialize);
         readList(section, "portals", result.portals, Portal::deserialize);
         readList(section, "auto_doors", result.autoDoors, AutoDoor::deserialize);

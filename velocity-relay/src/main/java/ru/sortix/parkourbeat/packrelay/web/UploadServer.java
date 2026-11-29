@@ -407,8 +407,20 @@ public final class UploadServer {
         return result;
     }
 
+    /**
+     * ID трека = имя папки AMusic и название, которое видят игроки.
+     * Вырезается только то, что ломает имена файлов или тексты в игре:
+     * / \\ : * ? " < > | (запрещены в именах файлов), § (код цвета) и управляющие символы.
+     * Раньше пропускались только буквы, цифры, пробел, - и _, из-за чего
+     * "Powfu & beabadobee" превращалось в "Powfu  beabadobee".
+     */
     private static String buildTrackId(String author, String title) {
-        String base = (author + " - " + title).replaceAll("[^\\p{L}\\p{N} \\-_]", "").trim();
+        String base = (author + " - " + title)
+            .replaceAll("[\\p{Cntrl}/\\\\:*?\"<>|\u00A7]", "")
+            .replaceAll("\\s+", " ")
+            .trim();
+        // ".." и точку в начале не пропускает нарезка трека, точку в конце отрезает Windows
+        base = base.replaceAll("\\.{2,}", ".").replaceAll("^[. ]+", "").replaceAll("[. ]+$", "");
         if (base.isEmpty()) base = "track";
         if (base.length() > 60) base = base.substring(0, 60).trim();
         return base;

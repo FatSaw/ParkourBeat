@@ -1,0 +1,15 @@
+name: ParkourBeatBlocks
+main: ru.sortix.pbblocks.PBBlocksPlugin
+version: 0.6
+api-version: '1.16'
+description: Real 26.2 blocks inside the 1.16.5 core (registry + ViaVersion passthrough)
+softdepend: [ViaVersion, GrimAC, packetevents]
+loadbefore: [FastAsyncWorldEdit, WorldEdit]
+commands:
+  newblocks:
+    description: List or give the new blocks
+    usage: /newblocks [list | give <name> [amount]]
+    permission: parkourbeat.newblocks
+permissions:
+  parkourbeat.newblocks:
+    default: op

@@ -207,7 +207,7 @@ public class PortalSideMenu extends ParkourBeatInventory implements EditLevelMen
         PlayersInputManager manager = this.plugin.get(PlayersInputManager.class);
         if (manager.isInputRequested(player)) return;
 
-        ChatColorPalette.sendPalette(player);
+        ChatColorPalette.sendPalette(player, this.side().getColor().asRGB());
         manager.requestChatInput(player, 20 * 30).thenAccept(message -> {
             if (message == null) return;
             String hex = message.trim().startsWith("#") ? message.trim().substring(1) : message.trim();

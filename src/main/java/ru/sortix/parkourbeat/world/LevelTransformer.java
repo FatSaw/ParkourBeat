@@ -540,6 +540,15 @@ public class LevelTransformer {
         }
         worldSettings.setGlowingBarriers(barriers);
 
+        // Декор: точки переносятся так же, разворот добавляет 180° к повороту.
+        for (ru.sortix.parkourbeat.decor.DecorObject object : worldSettings.getDecor()) {
+            object.x = transform.pointX(object.x);
+            object.y = transform.pointY(object.y);
+            object.z = transform.pointZ(object.z);
+            if (transform.isRotating()) object.yaw += 180.0F;
+            object.touch();
+        }
+
         LightShowSettings lightShow = worldSettings.getLightShow();
 
         for (Checkpoint checkpoint : lightShow.getCheckpoints()) {

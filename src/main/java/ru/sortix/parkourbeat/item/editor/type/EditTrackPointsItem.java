@@ -39,6 +39,8 @@ public class EditTrackPointsItem extends EditorItem {
         super(plugin, lang, slot, 0, ItemUtils.create(Material.BLAZE_ROD, (meta) -> {
             // Своя иконка (палочка) на том же материале - предмет узнаётся как раньше.
             meta.setCustomModelData(9003);
+            // наконечник маркера красится цветом пути, строчку «Окрашено» не показываем
+            meta.addItemFlags(org.bukkit.inventory.ItemFlag.HIDE_DYE);
             meta.displayName(LangOptions.item_editor_points_item_name.getComponent(lang));
             meta.lore(LangOptions.item_editor_points_item_lore.getComponents(lang));
         }));

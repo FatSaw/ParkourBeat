@@ -10,7 +10,9 @@ import javax.annotation.Nullable;
 
 @Getter
 public class Waypoint {
-    private final Color color;
+    /** Цвет пути: меняется кнопкой «Цвет частиц» в меню редактора (перекрашивает весь путь). */
+    @Setter
+    private @NonNull Color color;
     @Setter
     private Location location;
     @Setter

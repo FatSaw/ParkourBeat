@@ -49,9 +49,31 @@ public class MusicTrack {
     ) {
         this.platform = platform;
         this.trackId = trackId;
-        this.trackName = trackName;
+        this.trackName = safeDisplayName(trackName);
         this.piecesSupported = piecesSupported;
         this.forcedAvailable = forcedAvailable;
+    }
+
+    /**
+     * Название трека подставляется в тексты, где {@code &} - код цвета. Чтобы
+     * "AC&DC" не перекрасилось, & перед символом кода заменяется на похожий
+     * широкий ＆. Обычный "Powfu & beabadobee" остаётся как есть.
+     */
+    @NonNull
+    static String safeDisplayName(@NonNull String name) {
+        if (name.indexOf('&') < 0 && name.indexOf('\u00A7') < 0) return name;
+        StringBuilder out = new StringBuilder(name.length());
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (c == '\u00A7') continue;
+            if (c == '&' && i + 1 < name.length()
+                && "0123456789abcdefklmnorxABCDEFKLMNORX#".indexOf(name.charAt(i + 1)) >= 0) {
+                out.append('\uFF06');
+                continue;
+            }
+            out.append(c);
+        }
+        return out.toString();
     }
 
     @NonNull

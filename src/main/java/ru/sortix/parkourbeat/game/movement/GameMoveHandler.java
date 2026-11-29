@@ -165,7 +165,7 @@ public class GameMoveHandler {
             // Ни угол взгляда, ни «движение назад» на 360-уровне не судятся: там бегают
             // по стенам и потолку, разворачиваются на месте и возвращаются по своей же
             // трассе - это нормальная игра, а не ошибка.
-            if (!this.game.isRespawnGrace()) this.accuracyChecker.onPlayerLocationChange(to);
+            if (!this.game.isRespawnGrace()) this.accuracyChecker.onPlayerLocationChange(to, player.isOnGround());
             return;
         }
 
@@ -207,7 +207,7 @@ public class GameMoveHandler {
             }
             return;
         }
-        this.accuracyChecker.onPlayerLocationChange(to);
+        this.accuracyChecker.onPlayerLocationChange(to, player.isOnGround());
     }
 
     public void onRunningState(@NonNull PlayerToggleSprintEvent event) {
@@ -247,13 +247,34 @@ public class GameMoveHandler {
      * получает то же, что на обычном старте: урон пойдёт, как только кончится грейс.
      */
     public void onCheckpointResume(@NonNull Player player) {
-        if (player.isSprinting()) return;
-        if (this.task != null && !this.task.isCancelled()) return;
-        if (this.game.hasModifier(Modifier.PRACTICE) || Game.isInWater(player)) return;
-        this.startDamageTask(player,
-            LangOptions.level_play_title_notsprinting.getComponent(player), null,
-            LangOptions.level_play_title_death.getComponent(player), null
-        );
+        // Грейс после телепорта давно кончился бы, но он считался от момента отката, а игрок
+        // всё это время стоял. Здесь он уже бежит: даём лишь пару тиков, чтобы пакет
+        // «начал бежать» успел дойти, и проверяем бег.
+        this.teleportGraceUntil = System.currentTimeMillis() + RESUME_SPRINT_GRACE_MILLIS;
+        this.checkSprintLater(player, RESUME_SPRINT_GRACE_MILLIS);
+    }
+
+    /** Сколько после шага с чекпоинта ещё можно не бежать. */
+    private static final long RESUME_SPRINT_GRACE_MILLIS = 150L;
+
+    /**
+     * Проверить бег, когда кончится грейс. Без этого игрок, отпустивший Ctrl во время
+     * грейса, бежал без наказания: урон включается только событием «перестал бежать»,
+     * а оно во время грейса уже прошло.
+     */
+    private void checkSprintLater(@NonNull Player player, long millis) {
+        long ticks = Math.max(1L, (millis + 49L) / 50L + 1L);
+        this.game.getPlugin().getServer().getScheduler().runTaskLater(this.game.getPlugin(), () -> {
+            if (!player.isOnline() || this.game.getCurrentState() != Game.State.RUNNING) return;
+            if (this.game.isCheckpointPaused() || this.isTeleportGrace()) return;
+            if (player.isSprinting()) return;
+            if (this.task != null && !this.task.isCancelled()) return;
+            if (this.game.hasModifier(Modifier.PRACTICE) || Game.isInWater(player)) return;
+            this.startDamageTask(player,
+                LangOptions.level_play_title_notsprinting.getComponent(player), null,
+                LangOptions.level_play_title_death.getComponent(player), null
+            );
+        }, ticks);
     }
 
     private double getLeftOrRightRotationAngle(@NonNull Player player) {
@@ -275,6 +296,8 @@ public class GameMoveHandler {
             this.task.cancel();
             this.task = null;
         }
+        Player player = this.game.getPlayer();
+        if (player != null) this.checkSprintLater(player, Math.max(0L, millis));
     }
 
     /**

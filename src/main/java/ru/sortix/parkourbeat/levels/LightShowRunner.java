@@ -41,11 +41,19 @@ public class LightShowRunner {
 
     private final List<LightShowCue> skyCues = new ArrayList<>();
     private final List<SkyType> skyCueSources = new ArrayList<>();
+    /** Свои цвета неба до и после каждой вставки неба («как раньше» уже раскрыто). */
+    private final List<ru.sortix.parkourbeat.fog.SkyLook> skyLookSources = new ArrayList<>();
+    private final List<ru.sortix.parkourbeat.fog.SkyLook> skyLookTargets = new ArrayList<>();
     private final List<BossBarCue> bossBarCues = new ArrayList<>();
     private final List<SkyCycleCue> skyCycleCues = new ArrayList<>();
     private final List<FlashCue> flashCues = new ArrayList<>();
     private final List<WeatherCue> weatherCues = new ArrayList<>();
     private final List<BiomeZone> biomeZones = new ArrayList<>();
+    private final List<ru.sortix.parkourbeat.levels.settings.FogCue> fogCues = new ArrayList<>();
+    private final List<ru.sortix.parkourbeat.levels.settings.ScreenFlashCue> screenFlashes = new ArrayList<>();
+    private final java.util.Map<ru.sortix.parkourbeat.levels.settings.ScreenFlashCue, Long> flashFiredAt = new java.util.IdentityHashMap<>();
+    private long lastFlashMillis = -1L;
+    private final ru.sortix.parkourbeat.fog.FogManager fogManager;
 
     private @NonNull Mode mode = Mode.IDLE;
     private long currentTime;
@@ -80,6 +88,7 @@ public class LightShowRunner {
                            @NonNull Consumer<LevelBossBarColor> bossBarColorConsumer
     ) {
         this.skyTimeManager = plugin.get(SkyTimeManager.class);
+        this.fogManager = plugin.get(ru.sortix.parkourbeat.fog.FogManager.class);
         this.player = player;
         this.settings = settings;
         this.bossBarColorConsumer = bossBarColorConsumer;
@@ -103,16 +112,24 @@ public class LightShowRunner {
 
         this.settings.sort();
         SkyType previousSky = this.settings.getBaseSky();
+        ru.sortix.parkourbeat.fog.SkyLook previousLook = this.settings.getBaseSkyLook();
         for (LightShowCue cue : this.settings.getSkyCues()) {
             this.skyCues.add(cue);
             this.skyCueSources.add(previousSky);
             previousSky = cue.getSky();
+            this.skyLookSources.add(previousLook);
+            if (cue.getLook() != null) previousLook = cue.getLook();
+            this.skyLookTargets.add(previousLook);
         }
         this.bossBarCues.addAll(this.settings.getBossBarCues());
         this.skyCycleCues.addAll(this.settings.getSkyCycleCues());
         this.flashCues.addAll(this.settings.getFlashCues());
         this.weatherCues.addAll(this.settings.getWeatherCues());
         this.biomeZones.addAll(this.settings.getBiomeZones());
+        this.fogCues.addAll(this.settings.getFogCues());
+        this.screenFlashes.clear();
+        this.screenFlashes.addAll(this.settings.getScreenFlashes());
+        this.lastFlashMillis = -1L;
 
         this.mode = Mode.SHOW;
     }
@@ -149,11 +166,16 @@ public class LightShowRunner {
     private void clearTimeline() {
         this.skyCues.clear();
         this.skyCueSources.clear();
+        this.skyLookSources.clear();
+        this.skyLookTargets.clear();
         this.bossBarCues.clear();
         this.skyCycleCues.clear();
         this.flashCues.clear();
         this.weatherCues.clear();
         this.biomeZones.clear();
+        this.fogCues.clear();
+        this.screenFlashes.clear();
+        this.flashFiredAt.clear();
     }
 
     public void tick(long songTimeMillis) {
@@ -167,11 +189,14 @@ public class LightShowRunner {
     }
 
     private void tickShow(long songTimeMillis) {
+        this.tickScreenFlashes(songTimeMillis);
         SkyType baseSky = this.settings.getBaseSky();
 
         SkyType sourceSky = baseSky;
         SkyType targetSky = baseSky;
         double progress = 1.0D;
+        ru.sortix.parkourbeat.fog.SkyLook sourceLook = this.settings.getBaseSkyLook();
+        ru.sortix.parkourbeat.fog.SkyLook targetLook = sourceLook;
 
         for (int index = this.skyCues.size() - 1; index >= 0; index--) {
             LightShowCue cue = this.skyCues.get(index);
@@ -179,6 +204,8 @@ public class LightShowRunner {
             sourceSky = this.skyCueSources.get(index);
             targetSky = cue.getSky();
             progress = cue.getProgress(songTimeMillis);
+            sourceLook = this.skyLookSources.get(index);
+            targetLook = this.skyLookTargets.get(index);
             break;
         }
 
@@ -191,10 +218,19 @@ public class LightShowRunner {
             if (cue.isActive(songTimeMillis)) activeCycle = cue;
         }
         boolean explicitTimePoint = false;
-        if (activeCycle != null) {
+        if (activeCycle != null && !activeCycle.isSunMode()) {
             time = activeCycle.getSkyTime(songTimeMillis);
             explicitTimePoint = true;
         }
+
+        // Свои цвета неба: переход вместе со вставкой неба, круговорот солнца поверх.
+        SkyType lookSky = progress >= 0.5D ? targetSky : sourceSky;
+        ru.sortix.parkourbeat.fog.SkyLook look = ru.sortix.parkourbeat.fog.SkyLook.lerp(sourceLook, targetLook, progress,
+            lookSky.getMarkerColor().asRGB(), ru.sortix.parkourbeat.fog.SkyLook.vanillaSunAngle(time));
+        if (activeCycle != null && activeCycle.isSunMode()) {
+            look = look.withSun(activeCycle.getSunAngle(songTimeMillis));
+        }
+        this.fogManager.showSky(this.player, look);
 
         LevelWeather weather = this.settings.getBaseWeather();
         for (int index = this.weatherCues.size() - 1; index >= 0; index--) {
@@ -235,6 +271,36 @@ public class LightShowRunner {
             break;
         }
         this.applyBossBarColor(barColor);
+
+        // Туман: туман уровня, поверх него по очереди вставки шоу (с плавным входом и выходом).
+        ru.sortix.parkourbeat.fog.LevelFog fog = this.settings.getBaseFog();
+        for (ru.sortix.parkourbeat.levels.settings.FogCue cue : this.fogCues) {
+            double weight = cue.weight(songTimeMillis);
+            if (weight > 0.0D) fog = ru.sortix.parkourbeat.fog.LevelFog.lerp(fog, cue.getFog(), weight);
+        }
+        this.fogManager.show(this.player, fog);
+    }
+
+    /**
+     * ВСПЫШКИ НА ВЕСЬ ЭКРАН: срабатывают в момент, когда трек проходит их таймкод.
+     * Если позиция дёрнулась назад и снова вперёд через тот же таймкод, одна и та же
+     * вспышка не повторяется, пока не закончилась прошлая.
+     */
+    private void tickScreenFlashes(long songTimeMillis) {
+        long last = this.lastFlashMillis;
+        this.lastFlashMillis = songTimeMillis;
+        if (songTimeMillis < 0L || songTimeMillis <= last || this.screenFlashes.isEmpty()) return;
+        long now = System.currentTimeMillis();
+        for (ru.sortix.parkourbeat.levels.settings.ScreenFlashCue cue : this.screenFlashes) {
+            int start = cue.getStartMillis();
+            if (start <= last || start > songTimeMillis) continue;
+            if (songTimeMillis - start > cue.getTotalMillis() + 50L) continue;
+            Long fired = this.flashFiredAt.get(cue);
+            if (fired != null && now - fired < cue.getTotalMillis() + 300L) continue;
+            this.flashFiredAt.put(cue, now);
+            ru.sortix.parkourbeat.ui.ScreenFlash.show(this.player, cue.getRgb(),
+                cue.getInMillis(), cue.getHoldMillis(), cue.getOutMillis());
+        }
     }
 
     private void tickRollback() {

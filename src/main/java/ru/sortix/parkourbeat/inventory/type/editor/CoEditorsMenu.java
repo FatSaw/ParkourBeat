@@ -107,7 +107,7 @@ public class CoEditorsMenu extends PaginatedMenu<ParkourBeat, UUID> implements E
             if (targetPlayer != null) {
                 UserActivity targetActivity = this.plugin.get(ActivityManager.class).getActivity(targetPlayer);
                 if (targetActivity instanceof EditActivity editActivity && !editActivity.isTesting()) {
-                    this.plugin.get(WorldEditAccessManager.class).grant(targetPlayer, newState ? 90000 : 5000);
+                    this.plugin.get(WorldEditAccessManager.class).grantFor(targetPlayer, newState);
                 }
             }
             this.activity.updateInventoriesOfAllEditors(CoEditorsMenu.class, PaginatedMenu::updateAllItems);

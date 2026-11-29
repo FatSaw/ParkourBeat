@@ -17,6 +17,16 @@ public final class ScoreIcons {
 
     private static final String MARKER = "\u25C6"; // ◆
 
+    /** Строка без иконки: маркер «◆» и пробел за ним просто убираются. */
+    @NonNull
+    public static Component bare(@NonNull Component line) {
+        return line.replaceText(TextReplacementConfig.builder()
+            .match(java.util.regex.Pattern.compile(MARKER + " ?"))
+            .once()
+            .replacement(Component.empty())
+            .build());
+    }
+
     @NonNull
     public static Component mark(@NonNull Icons.Icon icon, @NonNull Component line) {
         Component replaced = line.replaceText(TextReplacementConfig.builder()

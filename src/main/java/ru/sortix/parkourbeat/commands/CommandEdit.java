@@ -32,6 +32,13 @@ public class CommandEdit {
         if (gameSettingsOpt.isEmpty()) {
             UserActivity activity = this.plugin.get(ActivityManager.class).getActivity(sender);
             if (activity instanceof EditActivity editActivity && !editActivity.isTesting()) {
+                // Выбросил инструменты - /edit возвращает их (об этом пишется при выбрасывании).
+                // Если всё на месте, как раньше открывается меню сессии.
+                if (editActivity.restoreMissingTools() > 0) {
+                    sender.sendMessage(ru.sortix.parkourbeat.utils.lang.Lang.text(sender, "item.editor.tools.restored"));
+                    sender.playSound(sender.getLocation(), org.bukkit.Sound.ENTITY_ITEM_PICKUP, 0.6F, 1.2F);
+                    return;
+                }
                 new EditorSessionMenu(this.plugin, lang, editActivity).open(sender);
                 return;
             }

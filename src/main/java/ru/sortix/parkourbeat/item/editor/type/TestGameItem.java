@@ -14,6 +14,8 @@ public class TestGameItem extends EditorItem {
         super(plugin, lang, slot, 20, ItemUtils.create(Material.DIAMOND, (meta) -> {
             // Своя иконка (тест уровня) на том же материале - предмет узнаётся как раньше.
             meta.setCustomModelData(9001);
+            // в тесте алмаз помечается цветом (красный светофор), строчку «Окрашено» прячем
+            meta.addItemFlags(org.bukkit.inventory.ItemFlag.HIDE_DYE);
             meta.displayName(LangOptions.item_editor_test.getComponent(lang));
         }));
     }

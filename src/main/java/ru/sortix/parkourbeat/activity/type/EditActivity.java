@@ -118,6 +118,14 @@ public class EditActivity extends UserActivity {
         this.level.applyViewDistances();
         this.level.getLevelSettings().updateParticleLocations();
         this.level.setEditing(true);
+        // Цвет новых точек берём с уже нарисованного пути: иначе после перезахода
+        // продолжение пути шло бы цветом по умолчанию.
+        java.util.List<ru.sortix.parkourbeat.levels.Waypoint> path = this.level.getLevelSettings().getWorldSettings().getWaypoints();
+        if (!path.isEmpty()) {
+            ru.sortix.parkourbeat.levels.Waypoint last = path.get(path.size() - 1);
+            this.currentColor = last.getColor();
+            this.currentJumpColor = last.getJumpColor();
+        }
         this.physicsManager = plugin.get(CustomPhysicsManager.class);
 
         Placeholders namePlaceholder = new Placeholders("%name%", player.getName());
@@ -125,6 +133,33 @@ public class EditActivity extends UserActivity {
             if (editor == player) continue;
             LangOptions.level_editor_coeditor_joined.sendMsg(editor, namePlaceholder);
         }
+    }
+
+    /**
+     * Перекрасить весь путь из частиц (оба пути у дуэли). Зоны цвета частиц из светового
+     * шоу не трогаются: они красят путь поверх, во время игры.
+     */
+    public void recolorPath(@NonNull Color color) {
+        this.currentColor = color;
+        ru.sortix.parkourbeat.levels.settings.WorldSettings world = this.level.getLevelSettings().getWorldSettings();
+        for (ru.sortix.parkourbeat.levels.Waypoint point : world.getWaypoints()) point.setColor(color);
+        for (ru.sortix.parkourbeat.levels.Waypoint point : world.getSecondWaypoints()) point.setColor(color);
+        this.refreshPaths();
+    }
+
+    /** Перекрасить кольца прыжков на всём пути. null - обратный цвет пути, как раньше. */
+    public void recolorJumps(@Nullable Color color) {
+        this.currentJumpColor = color;
+        ru.sortix.parkourbeat.levels.settings.WorldSettings world = this.level.getLevelSettings().getWorldSettings();
+        for (ru.sortix.parkourbeat.levels.Waypoint point : world.getWaypoints()) point.setJumpColor(color);
+        for (ru.sortix.parkourbeat.levels.Waypoint point : world.getSecondWaypoints()) point.setJumpColor(color);
+        this.refreshPaths();
+    }
+
+    private void refreshPaths() {
+        ru.sortix.parkourbeat.levels.settings.LevelSettings settings = this.level.getLevelSettings();
+        settings.updateParticleLocations();
+        if (!settings.getWorldSettings().getSecondWaypoints().isEmpty()) settings.updateSecondParticleLocations();
     }
 
     @Nullable
@@ -185,8 +220,10 @@ public class EditActivity extends UserActivity {
             this.player.getInventory().clear();
             this.restoreEditorSession();
             this.plugin.get(ItemsManager.class).putAllItems(this.player, EditorItem.class);
-            // Маркеры ставятся только в тесте, в режиме постройки предмет не нужен.
-            this.player.getInventory().setItem(4, null);
+            // Маркеры ставятся только в тесте. Их слот в постройке занимает ноклип:
+            // кладём его заново, чтобы маркер точно не остался вместо него.
+            this.plugin.get(ItemsManager.class).putItem(this.player,
+                ru.sortix.parkourbeat.item.editor.type.NoClipItem.class);
 
             boolean digger = ru.sortix.parkourbeat.digger.DiggerManager.isDigger(this.level);
 
@@ -245,9 +282,91 @@ public class EditActivity extends UserActivity {
 
             this.startPreview();
 
-            int blockLimit = this.isOwner() || this.getGameSettings().isTrusted(this.player.getUniqueId()) ? 90000 : 5000;
-            this.plugin.get(WorldEditAccessManager.class).grant(this.player, blockLimit);
+            this.plugin.get(WorldEditAccessManager.class).grantFor(this.player,
+                this.isOwner() || this.getGameSettings().isTrusted(this.player.getUniqueId()));
         }
+    }
+
+    /**
+     * Какие инструменты строителю положено держать сейчас: слот -> предмет.
+     * Повторяет раздачу из {@link #startActivity()}, но инвентарь не трогает.
+     */
+    @NonNull
+    public java.util.Map<Integer, ItemStack> getEditorTools() {
+        java.util.Map<Integer, ItemStack> tools =
+            this.plugin.get(ItemsManager.class).getItems(this.player, EditorItem.class);
+        // маркеры - только в тесте; их слот в постройке принадлежит ноклипу
+        tools.putAll(this.plugin.get(ItemsManager.class).getItems(this.player,
+            ru.sortix.parkourbeat.item.editor.type.NoClipItem.class));
+        try {
+            if (ru.sortix.parkourbeat.digger.DiggerManager.isDigger(this.level)) tools.remove(2);
+            if (ru.sortix.parkourbeat.twod.TwoDManager.isTwoD(this.level)) {
+                tools.put(ru.sortix.parkourbeat.twod.TwoDItems.LINE_WAND_SLOT,
+                    ru.sortix.parkourbeat.twod.TwoDItems.createLineWand());
+            }
+            if (ru.sortix.parkourbeat.threesixty.ThreeSixtyManager.isThreeSixty(this.level)) {
+                tools.put(ru.sortix.parkourbeat.threesixty.ThreeSixtyManager.WAND_SLOT,
+                    ru.sortix.parkourbeat.threesixty.ThreeSixtyManager.createFinishWand());
+            }
+            if (ru.sortix.parkourbeat.duel.DuelManager.isDuel(this.level)) {
+                for (ru.sortix.parkourbeat.duel.DuelSide side : ru.sortix.parkourbeat.duel.DuelSide.values()) {
+                    tools.put(side.getWandSlot(), ru.sortix.parkourbeat.duel.DuelItems.createWand(side));
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return tools;
+    }
+
+    /** Один ли это из инструментов строителя (для сообщения при выбрасывании). */
+    public boolean isEditorTool(@javax.annotation.Nullable ItemStack stack) {
+        if (stack == null) return false;
+        for (ItemStack tool : this.getEditorTools().values()) {
+            if (ItemsManager.isSameTool(stack, tool)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Вернуть выброшенные инструменты: каждый, которого нет в инвентаре, кладётся
+     * в свой слот. Если слот занят (строитель положил туда блоки), занявший предмет
+     * переезжает в свободную ячейку; места нет - инструмент ложится в свободную сам.
+     *
+     * @return сколько инструментов возвращено
+     */
+    public int restoreMissingTools() {
+        org.bukkit.inventory.PlayerInventory inventory = this.player.getInventory();
+        int restored = 0;
+        for (java.util.Map.Entry<Integer, ItemStack> entry : this.getEditorTools().entrySet()) {
+            ItemStack tool = entry.getValue();
+            boolean has = false;
+            for (ItemStack stack : inventory.getStorageContents()) {
+                if (ItemsManager.isSameTool(stack, tool)) {
+                    has = true;
+                    break;
+                }
+            }
+            if (has) continue;
+
+            int slot = entry.getKey();
+            ItemStack occupant = inventory.getItem(slot);
+            if (occupant != null && !occupant.getType().isAir()) {
+                int free = inventory.firstEmpty();
+                if (free >= 0) {
+                    inventory.setItem(free, occupant);
+                } else {
+                    // места нет: в креативе блоки бесконечны, инструмент важнее
+                    this.plugin.getLogger().fine("No free slot for " + occupant.getType() + ", replaced by tool");
+                }
+            }
+            inventory.setItem(slot, tool);
+            restored++;
+        }
+        if (restored > 0) {
+            ru.sortix.parkourbeat.item.editor.type.NoClipItem.applyState(this.player,
+                this.plugin.get(ru.sortix.parkourbeat.player.NoClipManager.class).isEnabled(this.player));
+        }
+        return restored;
     }
 
     private void restoreEditorSession() {
@@ -292,9 +411,11 @@ public class EditActivity extends UserActivity {
     public void saveEditorSession(boolean stillActive) {
         if (this.player.getWorld() != this.level.getWorld() && this.creativeInventoryContents == null) return;
 
+        // В редакторе декора инвентарь подменён кнопками - сохраняем настоящий.
+        ItemStack[] decorContents = this.plugin.get(ru.sortix.parkourbeat.decor.DecorEditMode.class).savedContents(this.player);
         ItemStack[] contents = this.creativeInventoryContents != null
             ? this.creativeInventoryContents
-            : this.player.getInventory().getContents();
+            : decorContents != null ? decorContents : this.player.getInventory().getContents();
 
         Location location;
         if (this.creativePosition != null) {
@@ -410,7 +531,9 @@ public class EditActivity extends UserActivity {
         }
 
         // Уведомление от инструмента держит актионбар за собой пару секунд.
-        if (onLevel && !ru.sortix.parkourbeat.utils.text.ActionBarPriority.isBusy(this.player)) {
+        // В редакторе декора актионбар занят его подсказкой.
+        if (onLevel && !ru.sortix.parkourbeat.utils.text.ActionBarPriority.isBusy(this.player)
+            && !this.plugin.get(ru.sortix.parkourbeat.decor.DecorEditMode.class).isActive(this.player)) {
             this.player.sendActionBar(this.buildPreviewActionBar(timeMillis));
         }
     }
@@ -511,11 +634,50 @@ public class EditActivity extends UserActivity {
 
         this.tickSessionRestore();
         this.tickPreview();
+        this.tickPathWandColor();
         this.renderEditorMarkers();
         this.renderPortals();
         this.renderAutoDoors();
         this.renderHelperMarkers();
         this.renderCheckpoints();
+    }
+
+    private int pathWandColorTick = 0;
+
+    /**
+     * Наконечник маркера пути показывает цвет пути там, где стоит строитель: цвет зоны
+     * частиц из светового шоу, если он в ней, иначе цвет всего пути.
+     */
+    private void tickPathWandColor() {
+        if (++this.pathWandColorTick < 10) return;
+        this.pathWandColorTick = 0;
+        org.bukkit.inventory.PlayerInventory inventory = this.player.getInventory();
+        int rgb = this.pathColorHere();
+        for (int slot = 0; slot < 9; slot++) {
+            org.bukkit.inventory.ItemStack stack = inventory.getItem(slot);
+            if (stack == null || stack.getType() != org.bukkit.Material.BLAZE_ROD) continue;
+            org.bukkit.inventory.meta.ItemMeta meta = stack.getItemMeta();
+            if (meta == null || !meta.hasCustomModelData() || meta.getCustomModelData() != 9003) continue;
+            Integer now = ru.sortix.parkourbeat.item.ItemTint.colorOf(stack);
+            if (now != null && now == rgb) continue;
+            inventory.setItem(slot, ru.sortix.parkourbeat.item.ItemTint.withColor(stack, rgb));
+        }
+    }
+
+    private int pathColorHere() {
+        try {
+            java.util.List<ru.sortix.parkourbeat.levels.settings.ParticleColorCue> cues =
+                this.level.getLightShow().getParticleColorCues();
+            if (!cues.isEmpty()) {
+                long millis = ru.sortix.parkourbeat.levels.LightShowPositions.toTimeMillis(
+                    this.level, this.player.getLocation());
+                for (ru.sortix.parkourbeat.levels.settings.ParticleColorCue cue : cues) {
+                    if (cue.contains(millis)) return cue.getColor() & 0xFFFFFF;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return this.currentColor.asRGB() & 0xFFFFFF;
     }
 
     private static final org.bukkit.Particle.DustOptions MARKER_LIME =
@@ -759,6 +921,7 @@ public class EditActivity extends UserActivity {
 
     @Override
     public void endActivity() {
+        this.plugin.get(ru.sortix.parkourbeat.decor.DecorEditMode.class).leave(this.player);
         this.plugin.get(ru.sortix.parkourbeat.twod.TwoDManager.class)
             .stopGame(this.player, false);
         this.saveEditorSession();
@@ -805,6 +968,7 @@ public class EditActivity extends UserActivity {
 
     public void startTesting() {
         if (this.testingActivity != null) throw new IllegalArgumentException("Testing already started");
+        this.plugin.get(ru.sortix.parkourbeat.decor.DecorEditMode.class).leave(this.player);
 
         this.plugin.get(WorldEditAccessManager.class).revoke(this.player);
 
@@ -864,9 +1028,34 @@ public class EditActivity extends UserActivity {
 
     private void giveTestingItems() {
         this.plugin.get(ItemsManager.class).putAllItems(this.player, EditorItem.class);
-        for (int slot = 0; slot < 9; slot++) {
-            if (slot == 0 || slot == 4) continue;
+        for (int slot = 1; slot < 9; slot++) {
             this.player.getInventory().setItem(slot, null);
+        }
+        // Маркер - в последний слот хотбара.
+        this.plugin.get(ItemsManager.class).putItem(this.player,
+            ru.sortix.parkourbeat.item.editor.type.CreateMarkerItem.class);
+        markTestItem(this.player, true);
+    }
+
+    /**
+     * Светофор теста: в тесте горит красный. Предмет при этом остаётся тем же (плагин
+     * узнаёт его как раньше), меняется только цвет в NBT, а ресурспак по наличию цвета
+     * показывает красную лампу вместо зелёной.
+     */
+    public static void markTestItem(@NonNull Player player, boolean testing) {
+        org.bukkit.inventory.PlayerInventory inventory = player.getInventory();
+        for (int slot = 0; slot < 9; slot++) {
+            org.bukkit.inventory.ItemStack stack = inventory.getItem(slot);
+            if (stack == null || stack.getType() != org.bukkit.Material.DIAMOND) continue;
+            org.bukkit.inventory.meta.ItemMeta meta = stack.getItemMeta();
+            if (meta == null || !meta.hasCustomModelData() || meta.getCustomModelData() != 9001) continue;
+            if (testing) {
+                inventory.setItem(slot, ru.sortix.parkourbeat.item.ItemTint.withColor(stack, 0xFF0000));
+            } else if (ru.sortix.parkourbeat.item.ItemTint.colorOf(stack) != null) {
+                org.bukkit.inventory.ItemStack clean = stack.clone();
+                clean.setItemMeta(clean.getItemMeta());   // цвет у алмаза ItemMeta не хранит
+                inventory.setItem(slot, clean);
+            }
         }
     }
 

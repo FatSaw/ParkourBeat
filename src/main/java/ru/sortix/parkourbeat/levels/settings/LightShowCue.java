@@ -19,6 +19,12 @@ public class LightShowCue implements LightShowElement {
     private @NonNull SkyType sky;
     @Setter
     private @NonNull LightShowSharpness sharpness;
+    /**
+     * Свои цвета неба для этой вставки (цвет неба, закат, солнце). null - «как раньше»:
+     * остаются цвета предыдущей вставки или неба уровня.
+     */
+    @Setter
+    private @Nullable ru.sortix.parkourbeat.fog.SkyLook look;
 
     private int startMillis;
     private int endMillis;
@@ -88,19 +94,22 @@ public class LightShowCue implements LightShowElement {
 
     @NonNull
     public LightShowCue copy() {
-        return new LightShowCue(this.startMillis, this.endMillis, this.sky, this.sharpness);
+        LightShowCue copy = new LightShowCue(this.startMillis, this.endMillis, this.sky, this.sharpness);
+        copy.look = this.look;
+        return copy;
     }
 
     @NonNull
     public String serialize() {
-        return this.startMillis + " " + this.endMillis + " " + this.sky.name() + " " + this.sharpness.name();
+        String base = this.startMillis + " " + this.endMillis + " " + this.sky.name() + " " + this.sharpness.name();
+        return this.look == null ? base : base + " " + this.look.serialize();
     }
 
     @Nullable
     public static LightShowCue deserialize(@Nullable String input) {
         if (input == null) return null;
         String[] args = input.trim().split(" ");
-        if (args.length != 4) return null;
+        if (args.length != 4 && args.length != 8) return null;
 
         int startMillis;
         int endMillis;
@@ -111,11 +120,15 @@ public class LightShowCue implements LightShowElement {
             return null;
         }
 
-        return new LightShowCue(
+        LightShowCue cue = new LightShowCue(
             startMillis,
             endMillis,
             SkyType.byName(args[2], SkyType.DEFAULT),
             LightShowSharpness.byName(args[3], LightShowSharpness.DEFAULT)
         );
+        if (args.length == 8) {
+            cue.look = ru.sortix.parkourbeat.fog.SkyLook.deserialize(args[4] + " " + args[5] + " " + args[6] + " " + args[7]);
+        }
+        return cue;
     }
 }

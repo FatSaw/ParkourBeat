@@ -11,8 +11,6 @@ import ru.sortix.parkourbeat.item.ItemUtils;
 import ru.sortix.parkourbeat.rating.StatisticsManager;
 import ru.sortix.parkourbeat.ui.Glyphs;
 import ru.sortix.parkourbeat.ui.Icons;
-import ru.sortix.parkourbeat.ui.Icons.Button;
-import ru.sortix.parkourbeat.ui.Icons.ButtonState;
 import ru.sortix.parkourbeat.utils.lang.Lang;
 import ru.sortix.parkourbeat.utils.text.PbText;
 
@@ -23,10 +21,11 @@ import java.util.function.Consumer;
 /**
  * ГЛАВНОЕ МЕНЮ.
  * <p>
- * Фон - картинка из РП (menu_main): большая плитка «Играть», две широкие плитки
- * «Мои уровни» / «Новый уровень», ряды иконок «Профиль» и «Прочее». Плитки
- * нарисованы на фоне, а в их слотах лежат прозрачные предметы - они дают
- * описание при наведении и ловят клик. Иконки - кнопки-предметы из РП.
+ * Фон - картинка из РП (menu_main), в том же стиле, что и список уровней: плоские
+ * кнопки без скруглений. ВСЁ нарисовано на фоне - и плитки, и кнопки с иконками, а в
+ * их слотах лежат прозрачные предметы: они дают описание, квадратную рамку при
+ * наведении и ловят клик. Погашенная «Новый уровень» (ещё нельзя создавать)
+ * накладывается в заголовке окна поверх фона.
  * <pre>
  *   [ ИГРАТЬ  4x2 ][ МОИ УРОВНИ   5x1 ]
  *   [            ][ НОВЫЙ УРОВЕНЬ 5x1 ]
@@ -44,11 +43,30 @@ public class ServerMenu extends ParkourBeatInventory {
     private static final int[] MINE_SLOTS = {4, 5, 6, 7, 8};
     private static final int[] NEW_SLOTS = {13, 14, 15, 16, 17};
 
+    /** Верх рамок наведения (пиксели окна) - по кнопкам, нарисованным на фоне. */
+    private static final int TILES_HOVER_Y = 15;
+    private static final int NEW_HOVER_Y = 33;
+    private static final int PROFILE_HOVER_Y = 70;
+    private static final int OTHER_HOVER_Y = 88;
+    private static final int BOTTOM_HOVER_Y = 106;
+
     public ServerMenu(@NonNull ParkourBeat plugin, String lang, @NonNull Player viewer) {
-        super(plugin, 6, lang, Glyphs.menuTitle(Glyphs.menuMain(lang),
-            Icons.Icon.CUBE.component().append(Component.text(" "))
-                .append(Lang.item(lang, "inventory.servermenu.title"))));
+        super(plugin, 6, lang, title(lang, canCreate(plugin, viewer)));
         this.render(viewer);
+    }
+
+    private static boolean canCreate(@NonNull ParkourBeat plugin, @NonNull Player viewer) {
+        return plugin.get(StatisticsManager.class).getDisplayRank(viewer.getUniqueId()) > 0;
+    }
+
+    /** Название меню уже на баннере фона - текста в заголовке нет. */
+    @NonNull
+    private static Component title(String lang, boolean canCreate) {
+        List<Glyphs.TitleLabel> overlays = new ArrayList<>();
+        if (!canCreate) {
+            overlays.add(new Glyphs.TitleLabel(Glyphs.mainNewLocked(lang), Glyphs.MAIN_NEW_X, Glyphs.MAIN_NEW_WIDTH));
+        }
+        return Glyphs.menuTitle(Glyphs.menuMain(lang), null, overlays);
     }
 
     public static Component text(@NonNull String legacy) {
@@ -60,37 +78,45 @@ public class ServerMenu extends ParkourBeatInventory {
         return icon.component().append(Component.text(" ")).append(Lang.item(this.lang, key));
     }
 
+    /** Кнопка-иконка: сама нарисована на фоне, здесь - прозрачный предмет с описанием. */
     @NonNull
-    private ItemStack button(@NonNull Button button, @NonNull Icons.Icon icon, @NonNull String key) {
-        return ItemUtils.modifyMeta(button.item(ButtonState.NORMAL), meta -> {
+    private ItemStack button(@NonNull Icons.Icon icon, @NonNull String key) {
+        return ItemUtils.modifyMeta(Icons.empty(), meta -> {
             meta.displayName(this.name(icon, key + ".name"));
             meta.lore(Lang.lore(this.lang, key + ".lore"));
         });
     }
 
-    /** Плитка из нескольких слотов: везде один предмет и рамка вокруг всей плитки при наведении. */
-    private void fill(int[] slots, int c0, int r0, int c1, int r1, @NonNull ItemStack item,
+    /** Поставить кнопку-иконку в слот с квадратной рамкой наведения по её клавише. */
+    private void icon(int slot, int hoverY, int hoverH, @NonNull ItemStack item,
                       Consumer<ru.sortix.parkourbeat.inventory.event.ClickEvent> action) {
-        ItemStack framed = Glyphs.withHover(item, c0, r0, c1, r1);
+        int column = slot % 9;
+        this.setItem(slot, Glyphs.withHoverAt(item, column, column, hoverY, hoverH), action);
+    }
+
+    /** Плитка из нескольких слотов: везде один предмет и рамка вокруг всей плитки при наведении. */
+    private void fill(int[] slots, int c0, int c1, int hoverY, int hoverH, @NonNull ItemStack item,
+                      Consumer<ru.sortix.parkourbeat.inventory.event.ClickEvent> action) {
+        ItemStack framed = Glyphs.withHoverAt(item, c0, c1, hoverY, hoverH);
         for (int slot : slots) this.setItem(slot, framed, action);
     }
 
     private void render(@NonNull Player viewer) {
         // ---- большие плитки
-        this.fill(PLAY_SLOTS, 0, 0, 3, 1, ItemUtils.modifyMeta(Icons.empty(), meta -> {
+        this.fill(PLAY_SLOTS, 0, 3, TILES_HOVER_Y, 38, ItemUtils.modifyMeta(Icons.empty(), meta -> {
             meta.displayName(this.name(Icons.Icon.PLAY, "inventory.servermenu.play.name"));
             meta.lore(Lang.lore(this.lang, "inventory.servermenu.play.lore"));
         }), event -> new LevelsListMenu(this.plugin, this.lang,
             LevelsListMenu.DisplayMode.RANKED, event.getPlayer(), event.getPlayer().getUniqueId()).open(event.getPlayer()));
 
-        this.fill(MINE_SLOTS, 4, 0, 8, 0, ItemUtils.modifyMeta(Icons.empty(), meta -> {
+        this.fill(MINE_SLOTS, 4, 8, TILES_HOVER_Y, 20, ItemUtils.modifyMeta(Icons.empty(), meta -> {
             meta.displayName(this.name(Icons.Icon.PENCIL, "inventory.servermenu.mylevels.name"));
             meta.lore(Lang.lore(this.lang, "inventory.servermenu.mylevels.lore"));
         }), event -> new LevelsListMenu(this.plugin, this.lang,
             LevelsListMenu.DisplayMode.SELF, event.getPlayer(), event.getPlayer().getUniqueId()).open(event.getPlayer()));
 
-        boolean canCreate = this.plugin.get(StatisticsManager.class).getDisplayRank(viewer.getUniqueId()) > 0;
-        this.fill(NEW_SLOTS, 4, 1, 8, 1, ItemUtils.modifyMeta(Icons.empty(), meta -> {
+        boolean canCreate = canCreate(this.plugin, viewer);
+        this.fill(NEW_SLOTS, 4, 8, NEW_HOVER_Y, 20, ItemUtils.modifyMeta(Icons.empty(), meta -> {
             meta.displayName(this.name(canCreate ? Icons.Icon.PLUS : Icons.Icon.LOCK, "inventory.servermenu.createlevel.name"));
             meta.lore(Lang.lore(this.lang, canCreate
                 ? "inventory.servermenu.createlevel.lore"
@@ -99,45 +125,46 @@ public class ServerMenu extends ParkourBeatInventory {
 
         // ---- ПРОФИЛЬ
         int r3 = 3 * 9 + 3;
-        this.setItem(r3, this.button(Button.MM_MYSTATS, Icons.Icon.TROPHY, "inventory.servermenu.mystats"),
+        int h = 20;
+        this.icon(r3, PROFILE_HOVER_Y, h, this.button(Icons.Icon.TROPHY, "inventory.servermenu.mystats"),
             event -> new PlayerStatisticsMenu(this.plugin, this.lang,
                 event.getPlayer(), event.getPlayer().getUniqueId(), event.getPlayer().getName()).open(event.getPlayer()));
-        this.setItem(r3 + 1, this.button(Button.MM_GLOBALSTATS, Icons.Icon.GLOBE, "inventory.servermenu.globalstats"),
+        this.icon(r3 + 1, PROFILE_HOVER_Y, h, this.button(Icons.Icon.GLOBE, "inventory.servermenu.globalstats"),
             event -> new GlobalStatisticsMenu(this.plugin, this.lang, event.getPlayer()).open(event.getPlayer()));
-        this.setItem(r3 + 2, this.button(Button.MM_REPLAYS, Icons.Icon.REC, "inventory.servermenu.records"),
+        this.icon(r3 + 2, PROFILE_HOVER_Y, h, this.button(Icons.Icon.REC, "inventory.servermenu.records"),
             event -> new RecordsMenu(this.plugin, this.lang, event.getPlayer()).open(event.getPlayer()));
-        this.setItem(r3 + 3, this.friendsItem(viewer),
+        this.icon(r3 + 3, PROFILE_HOVER_Y, h, this.friendsItem(viewer),
             event -> new FriendsMenu(this.plugin, this.lang, event.getPlayer()).open(event.getPlayer()));
-        this.setItem(r3 + 4, this.button(Button.MM_MODIFIERS, Icons.Icon.GEAR, "inventory.servermenu.modifiers"),
+        this.icon(r3 + 4, PROFILE_HOVER_Y, h, this.button(Icons.Icon.GEAR, "inventory.servermenu.modifiers"),
             event -> new ModifiersMenu(this.plugin, this.lang, event.getPlayer()).open(event.getPlayer()));
-        this.setItem(r3 + 5, this.button(Button.MM_RATING, Icons.Icon.STAR, "inventory.servermenu.rating"), null);
+        this.icon(r3 + 5, PROFILE_HOVER_Y, h, this.button(Icons.Icon.STAR, "inventory.servermenu.rating"), null);
 
         // ---- ПРОЧЕЕ
         int r4 = 4 * 9 + 3;
-        this.setItem(r4, this.button(Button.MM_SETTINGS, Icons.Icon.GEAR, "inventory.servermenu.settings"),
+        this.icon(r4, OTHER_HOVER_Y, h, this.button(Icons.Icon.GEAR, "inventory.servermenu.settings"),
             event -> new SettingsMenu(this.plugin, this.lang, event.getPlayer()).open(event.getPlayer()));
-        this.setItem(r4 + 1, ItemUtils.modifyMeta(Button.MM_LANGUAGE.item(ButtonState.NORMAL), meta -> {
+        this.icon(r4 + 1, OTHER_HOVER_Y, h, ItemUtils.modifyMeta(Icons.empty(), meta -> {
             meta.displayName(this.name(Icons.Icon.GLOBE, "inventory.servermenu.language.name"));
             meta.lore(Lang.lore(this.lang, "inventory.servermenu.language.lore",
                 "%language%", ru.sortix.parkourbeat.utils.lang.PlayerLang.displayName(this.lang)));
         }), event -> new LanguageMenu(this.plugin, this.lang, event.getPlayer()).open(event.getPlayer()));
-        this.setItem(r4 + 2, this.button(Button.MM_MUSIC, Icons.Icon.MUSIC, "inventory.servermenu.music"), null);
-        this.setItem(r4 + 3, this.button(Button.MM_TUTORIAL, Icons.Icon.BOOK, "inventory.servermenu.tutorial"),
+        this.icon(r4 + 2, OTHER_HOVER_Y, h, this.button(Icons.Icon.MUSIC, "inventory.servermenu.music"), null);
+        this.icon(r4 + 3, OTHER_HOVER_Y, h, this.button(Icons.Icon.BOOK, "inventory.servermenu.tutorial"),
             event -> this.startTutorial(event.getPlayer()));
-        this.setItem(r4 + 4, this.button(Button.MM_HOWTO, Icons.Icon.INFO, "inventory.servermenu.howtoplay"), null);
-        this.setItem(r4 + 5, this.button(Button.MM_COMMANDS, Icons.Icon.CHAT, "inventory.servermenu.commands"), null);
+        this.icon(r4 + 4, OTHER_HOVER_Y, h, this.button(Icons.Icon.INFO, "inventory.servermenu.howtoplay"), null);
+        this.icon(r4 + 5, OTHER_HOVER_Y, h, this.button(Icons.Icon.CHAT, "inventory.servermenu.commands"), null);
 
-        // ---- низ
-        this.setItem(5 * 9, ItemUtils.modifyMeta(Icons.cancel(), meta ->
+        // ---- низ (клавиши на пиксель короче - до подвала зазор)
+        this.icon(5 * 9, BOTTOM_HOVER_Y, 19, ItemUtils.modifyMeta(Icons.empty(), meta ->
                 meta.displayName(ru.sortix.parkourbeat.utils.lang.LangOptions.inventory_regularitems_close.getComponent(this.lang))),
             event -> event.getPlayer().closeInventory());
-        this.setItem(5 * 9 + 8, this.button(Button.MM_AFK, Icons.Icon.CLOCK, "inventory.servermenu.afk"),
+        this.icon(5 * 9 + 8, BOTTOM_HOVER_Y, 19, this.button(Icons.Icon.CLOCK, "inventory.servermenu.afk"),
             event -> new AfkMenu(this.plugin, this.lang, event.getPlayer()).open(event.getPlayer()));
     }
 
     @NonNull
     private ItemStack friendsItem(@NonNull Player viewer) {
-        return ItemUtils.modifyMeta(Button.MM_FRIENDS.item(ButtonState.NORMAL), meta -> {
+        return ItemUtils.modifyMeta(Icons.empty(), meta -> {
             int online = 0;
             int total = 0;
             int requests = 0;

@@ -34,8 +34,20 @@ public class MovementAccuracyChecker {
     @Getter
     private double accuracy;
     private int currentSegment;
-    private int totalSteps;
+    /** Сколько пройдено по горизонтали (в блоках) - вес, на который делится отклонение. */
+    private double totalSteps;
     private double totalOffset;
+    private boolean hasLast;
+    private double lastX, lastZ;
+    private int thinFootingSteps;
+    private int airSteps;
+
+    /** Половина ширины игрока: тело ещё над линией частиц. Допуск на панелях и в воздухе. */
+    private static final double HALF_WIDTH_OFFSET = 0.3D;
+    /** На сколько за тик полёта расширяется допуск (до половины ширины игрока). */
+    private static final double AIR_WIDEN_PER_TICK = 0.02D;
+    /** Сколько шагов после тонкой опоры ещё действует поблажка (прыжки с панели на панель). */
+    private static final int THIN_FOOTING_MEMORY = 30;
 
     public MovementAccuracyChecker(@NonNull List<Waypoint> waypoints, @NonNull DirectionChecker directionChecker) {
         this(waypoints, directionChecker, 1.0D);
@@ -61,30 +73,74 @@ public class MovementAccuracyChecker {
     }
 
     public void onPlayerLocationChange(@NonNull Location newLocation) {
+        this.onPlayerLocationChange(newLocation, true);
+    }
+
+    /**
+     * ТОЧНОСТЬ - ЭТО НАСКОЛЬКО РОВНО ИГРОК ИДЁТ ПО ПУТИ В ШИРИНУ.
+     * <ul>
+     *   <li>Высота не судится вовсе: и расстояние до пути, и вес шага считаются только
+     *   по горизонтали. Падение на слизь и отскок вверх ничего не прибавляют и не
+     *   отнимают, считается только то, куда игрок ушёл вбок.</li>
+     *   <li>Вес шага - пройденное по горизонтали расстояние, а не тик. Стоял, крутил
+     *   головой или долго висел в воздухе над одним местом - это не шаги.</li>
+     *   <li>В воздухе допуск понемногу расширяется до половины ширины игрока: в
+     *   прыжке путь далеко под ногами, и точнее, чем «тело над частицами», не попасть.</li>
+     * </ul>
+     */
+    public void onPlayerLocationChange(@NonNull Location newLocation, boolean onGround) {
         if (this.currentSegment >= this.waypoints.size() - 1) {
             return;
         }
-        Location previousLocation = null;
-        if (this.currentSegment < this.waypoints.size() - 2) {
-            previousLocation = this.waypoints.get(this.currentSegment + 1).getLocation();
-            if (this.directionChecker.isCorrectDirection(previousLocation, newLocation)) {
-                this.currentSegment++;
-            } else {
-                previousLocation = null;
-            }
+        // Частые точки пути игрок может пройти за один шаг: перескакиваем все пройденные.
+        while (this.currentSegment < this.waypoints.size() - 2
+            && this.directionChecker.isCorrectDirection(this.waypoints.get(this.currentSegment + 1).getLocation(), newLocation)) {
+            this.currentSegment++;
         }
 
-        Location point1 = previousLocation != null
-            ? previousLocation
-            : this.waypoints.get(this.currentSegment).getLocation();
-        Location point2 = this.waypoints.get(this.currentSegment + 1).getLocation();
-
-        double distanceToLine = calculateDistanceToLine(newLocation, point1, point2);
-
-        if (distanceToLine > this.allowedOffset) {
-            this.totalOffset += distanceToLine - this.allowedOffset;
+        if (onGround) {
+            this.airSteps = 0;
+        } else if (this.airSteps < 1000) {
+            this.airSteps++;
         }
-        this.totalSteps++;
+
+        double step;
+        if (!this.hasLast) {
+            step = 0.0D;
+        } else {
+            double dx = newLocation.getX() - this.lastX, dz = newLocation.getZ() - this.lastZ;
+            step = Math.sqrt(dx * dx + dz * dz);
+        }
+        this.hasLast = true;
+        this.lastX = newLocation.getX();
+        this.lastZ = newLocation.getZ();
+        // На месте (поворот головы, падение строго вниз) шага нет. Рывок дальше трёх
+        // блоков за раз - это телепорт, а не ходьба.
+        if (step < 1.0E-4D || step > 3.0D) return;
+        step = Math.min(step, 1.0D);
+
+        // Расстояние до самого пути по горизонтали: ближайший из соседних отрезков,
+        // ровно как нарисованы частицы.
+        double distanceToPath = this.distanceToPath(newLocation);
+
+        double allowed = this.allowedOffset;
+        if (this.isOnThinFooting(newLocation)) {
+            this.thinFootingSteps = THIN_FOOTING_MEMORY;
+        } else if (this.thinFootingSteps > 0) {
+            this.thinFootingSteps--;
+        }
+        // На панели или решётке ширина опоры 2 пикселя: удержаться на ней уже и есть
+        // точная ходьба. Хитбокс игрока шире опоры, поэтому центр может быть сбоку от
+        // линии, хотя ноги стоят ровно на панели.
+        if (this.thinFootingSteps > 0) allowed = Math.max(allowed, HALF_WIDTH_OFFSET);
+        if (this.airSteps > 0) {
+            allowed = Math.max(allowed, Math.min(HALF_WIDTH_OFFSET, this.allowedOffset + AIR_WIDEN_PER_TICK * this.airSteps));
+        }
+
+        if (distanceToPath > allowed) {
+            this.totalOffset += (distanceToPath - allowed) * step;
+        }
+        this.totalSteps += step;
 
         double averageDeviation = this.totalOffset / this.totalSteps;
 
@@ -112,7 +168,7 @@ public class MovementAccuracyChecker {
     /**
      * Слепок точности движения на момент взятия чекпоинта.
      */
-    public record Snapshot(double accuracy, int currentSegment, int totalSteps, double totalOffset) {
+    public record Snapshot(double accuracy, int currentSegment, double totalSteps, double totalOffset) {
     }
 
     @NonNull
@@ -125,6 +181,9 @@ public class MovementAccuracyChecker {
         this.currentSegment = snapshot.currentSegment();
         this.totalSteps = snapshot.totalSteps();
         this.totalOffset = snapshot.totalOffset();
+        this.hasLast = false;
+        this.thinFootingSteps = 0;
+        this.airSteps = 0;
     }
 
     public void reset() {
@@ -132,6 +191,54 @@ public class MovementAccuracyChecker {
         this.currentSegment = 0;
         this.totalSteps = 0;
         this.totalOffset = 0;
+        this.hasLast = false;
+        this.thinFootingSteps = 0;
+        this.airSteps = 0;
+    }
+
+    /** Ближайший из отрезков рядом с текущим (по горизонтали, как и раньше). */
+    private double distanceToPath(@NonNull Location point) {
+        int last = this.waypoints.size() - 2;
+        int from = Math.max(0, this.currentSegment - 3);
+        int to = Math.min(last, this.currentSegment + 2);
+        double best = Double.MAX_VALUE;
+        for (int i = from; i <= to; i++) {
+            Location a = this.waypoints.get(i).getLocation();
+            Location b = this.waypoints.get(i + 1).getLocation();
+            best = Math.min(best, distanceToSegment(point, a, b));
+        }
+        return best == Double.MAX_VALUE ? 0.0D : best;
+    }
+
+    private static double distanceToSegment(@NonNull Location point, @NonNull Location a, @NonNull Location b) {
+        double abx = b.getX() - a.getX(), abz = b.getZ() - a.getZ();
+        double apx = point.getX() - a.getX(), apz = point.getZ() - a.getZ();
+        double len = abx * abx + abz * abz;
+        // Концы отрезка продлены на полблока: проскочить угол чуть дальше - это не уход вбок.
+        double ext = len < 1.0E-9 ? 0.0D : 0.5D / Math.sqrt(len);
+        double t = len < 1.0E-9 ? 0.0D : Math.max(-ext, Math.min(1.0D + ext, (apx * abx + apz * abz) / len));
+        double dx = apx - abx * t, dz = apz - abz * t;
+        return Math.sqrt(dx * dx + dz * dz);
+    }
+
+    /** Стоит ли игрок на тонкой опоре: стеклянная панель, решётка, цепь. */
+    private boolean isOnThinFooting(@NonNull Location at) {
+        org.bukkit.World world = at.getWorld();
+        if (world == null) return false;
+        int y = (int) Math.floor(at.getY() - 0.05D);
+        for (int i = 0; i < 4; i++) {
+            double x = at.getX() + ((i & 1) == 0 ? -0.3D : 0.3D);
+            double z = at.getZ() + ((i & 2) == 0 ? -0.3D : 0.3D);
+            int bx = (int) Math.floor(x), bz = (int) Math.floor(z);
+            if (!world.isChunkLoaded(bx >> 4, bz >> 4)) continue;
+            if (isThin(world.getBlockAt(bx, y, bz).getType())) return true;
+        }
+        return false;
+    }
+
+    private static boolean isThin(@NonNull org.bukkit.Material type) {
+        String name = type.name();
+        return name.endsWith("_PANE") || type == org.bukkit.Material.IRON_BARS || name.equals("CHAIN");
     }
 
     /**

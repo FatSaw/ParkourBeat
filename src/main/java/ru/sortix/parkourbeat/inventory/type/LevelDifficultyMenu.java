@@ -40,7 +40,10 @@ import java.util.Map;
 public class LevelDifficultyMenu extends ParkourBeatInventory {
     private static final LevelDifficulty[] DIFFICULTIES = {LevelDifficulty.EASY, LevelDifficulty.NORMAL,
         LevelDifficulty.HARD, LevelDifficulty.EXPERT, LevelDifficulty.EXPERT_PLUS};
-    private static final int FIRST_COLUMN = 4;
+    /** Ряды по центру меню (фон menu_rate): звёзды и сложности в клетках 2..6. */
+    private static final int FIRST_COLUMN = 2;
+    private static final int STARS_ROW = 1;
+    private static final int DIFFICULTY_ROW = 3;
 
     private final @NonNull GameSettings settings;
     private final @NonNull Player player;
@@ -62,7 +65,7 @@ public class LevelDifficultyMenu extends ParkourBeatInventory {
         for (int i = 1; i <= 5; i++) {
             int stars = i;
             ButtonState state = stars <= myStars ? ButtonState.SELECTED : ButtonState.NORMAL;
-            this.setItem(FIRST_COLUMN - 1 + i, ItemUtils.modifyMeta(Button.STAR.item(state), meta -> {
+            this.setItem(STARS_ROW * 9 + FIRST_COLUMN - 1 + i, ItemUtils.modifyMeta(Button.STAR.item(state), meta -> {
                 meta.displayName(PbText.item("&f" + Glyphs.stars(stars) + " &7" + stars + "/5"));
                 meta.lore(List.of(
                     PbText.item(this.t("&7Насколько уровень хорош", "&7How good the level is", "&7Наскільки рівень гарний")),
@@ -79,7 +82,7 @@ public class LevelDifficultyMenu extends ParkourBeatInventory {
             boolean current = this.settings.getDifficulty() == diff;
             boolean voted = myVote == diff;
             ButtonState state = (this.moderator ? current : voted) ? ButtonState.SELECTED : ButtonState.NORMAL;
-            this.setItem(2 * 9 + FIRST_COLUMN + i, ItemUtils.modifyMeta(Button.difficulty(diff).item(state), meta -> {
+            this.setItem(DIFFICULTY_ROW * 9 + FIRST_COLUMN + i, ItemUtils.modifyMeta(Button.difficulty(diff).item(state), meta -> {
                 meta.displayName(Glyphs.glyph(Glyphs.banner(diff, this.lang)));
                 List<Component> lore = new ArrayList<>();
                 if (current) lore.add(PbText.item("<i:info> &7" + this.t("Сложность уровня сейчас", "Current level difficulty", "Поточна складність рівня")));
@@ -92,7 +95,8 @@ public class LevelDifficultyMenu extends ParkourBeatInventory {
         }
 
         if (this.moderator) {
-            this.setItem(3 * 9 + 8, ItemUtils.modifyMeta(Button.DIFF_NA.item(
+            // только модератору: под средней сложностью, по центру
+            this.setItem((DIFFICULTY_ROW + 1) * 9 + 4, ItemUtils.modifyMeta(Button.DIFF_NA.item(
                 this.settings.getDifficulty() == LevelDifficulty.N_A ? ButtonState.SELECTED : ButtonState.NORMAL), meta ->
                 meta.displayName(LangOptions.inventory_levelrate_reset.getComponent(this.lang))), event -> {
                 this.settings.setDifficulty(LevelDifficulty.N_A);

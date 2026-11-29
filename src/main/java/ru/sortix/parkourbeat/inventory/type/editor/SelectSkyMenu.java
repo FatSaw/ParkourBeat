@@ -62,4 +62,33 @@ public class SelectSkyMenu extends ParkourBeatInventory implements EditLevelMenu
                 meta.displayName(LangOptions.inventory_editorsky_back.getComponent(lang))),
             event -> this.onBack.accept(event.getPlayer()));
     }
+
+    /** То же меню с кнопкой «Свои цвета неба» (цвет неба, заката и солнце поверх времени суток). */
+    public SelectSkyMenu(@NonNull ParkourBeat plugin,
+                         String lang,
+                         @NonNull EditActivity activity,
+                         @NonNull SkyType currentSky,
+                         @NonNull BiConsumer<Player, SkyType> onSelect,
+                         @NonNull Consumer<Player> onBack,
+                         @javax.annotation.Nullable ru.sortix.parkourbeat.fog.SkyLook currentLook,
+                         @NonNull Consumer<Player> onCustom
+    ) {
+        this(plugin, lang, activity, currentSky, onSelect, onBack);
+        boolean custom = currentLook != null && !currentLook.isEmpty();
+        this.setItem(3, 7, ItemUtils.create(custom ? Material.FIREWORK_STAR : Material.LIGHT_BLUE_DYE, meta -> {
+            meta.displayName(ru.sortix.parkourbeat.utils.text.PbText.item("<i:eye> &f"
+                + ru.sortix.parkourbeat.decor.Tr.t(lang, "Свои цвета неба", "Custom sky colors", "Свої кольори неба")));
+            java.util.List<net.kyori.adventure.text.Component> lore = new java.util.ArrayList<>();
+            lore.add(ru.sortix.parkourbeat.utils.text.PbText.item("&7" + ru.sortix.parkourbeat.decor.Tr.t(lang,
+                "любой цвет неба и заката, положение солнца", "any sky and sunset color, sun position", "будь-який колір неба й заходу, положення сонця")));
+            lore.add(ru.sortix.parkourbeat.utils.text.PbText.item("&7" + ru.sortix.parkourbeat.decor.Tr.t(lang,
+                "поверх выбранного времени суток", "on top of the chosen time of day", "поверх обраного часу доби")));
+            lore.add(ru.sortix.parkourbeat.utils.text.PbText.item(custom
+                ? "&a" + ru.sortix.parkourbeat.decor.Tr.t(lang, "настроены", "set", "налаштовані")
+                : "&8" + ru.sortix.parkourbeat.decor.Tr.t(lang, "не настроены", "not set", "не налаштовані")));
+            lore.add(net.kyori.adventure.text.Component.empty());
+            lore.add(ru.sortix.parkourbeat.utils.text.PbText.item("<i:lmb> &7" + ru.sortix.parkourbeat.decor.Tr.t(lang, "открыть", "open", "відкрити")));
+            meta.lore(lore);
+        }), event -> onCustom.accept(event.getPlayer()));
+    }
 }

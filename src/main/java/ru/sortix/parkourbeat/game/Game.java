@@ -192,6 +192,10 @@ public class Game {
     private static final int CHECKPOINT_PAUSE_FLOOR_DEPTH = 3;
     /** Номер паузы: отложенные шаги старой паузы не должны трогать новую. */
     private int checkpointPauseToken = 0;
+    /** Пауза ждёт первого шага игрока (а не таймера). */
+    private volatile boolean checkpointWaitingForMove = false;
+    private volatile long checkpointPauseStartedAt = 0L;
+    private volatile int checkpointPauseIndex = 0;
     /**
      * Пак с нарезкой не поехал в этой сессии. Чекпоинты выключены до смены уровня,
      * но их список остаётся на месте: пересобирать его между забегами дешевле,
@@ -469,6 +473,9 @@ public class Game {
         this.getPlugin().get(ru.sortix.parkourbeat.replay.ReplayManager.class)
             .startRecording(this.player);
 
+        // старый «вы проиграли» и прочее не должно висеть на экране нового забега
+        ru.sortix.parkourbeat.ui.HudClear.clear(this.player);
+
         if (!this.player.isSprinting() || this.player.isSneaking()) {
             // На уровне без урона за отпущенный бег (по умолчанию - 360) проваливать
             // забег за то, что игрок стартовал не с зажатым Ctrl, тоже нельзя:
@@ -516,6 +523,7 @@ public class Game {
                 ru.sortix.parkourbeat.ui.lyrics.LyricsPlayer.start(org.bukkit.plugin.java.JavaPlugin.getProvidingPlugin(Game.class), this.player, lyrics,
                     this.level.getLevelSettings().getGameSettings().getLyricsStyle(),
                     this.level.getLevelSettings().getGameSettings().getLyricsReveal(),
+                    this.level.getLevelSettings().getGameSettings().getLyricsColor(),
                     this::getSongTimeMillis,
                     () -> this.songStartedAtMillis == startedAt && this.songStoppedAtMillis == 0L);
             }
@@ -1122,23 +1130,28 @@ public class Game {
     }
 
     /**
-     * ПАУЗА: ИГРОК ЗАМИРАЕТ, ИДЁТ ОТСЧЁТ БЕЗ СЛОВ, ПОТОМ ЗАБЕГ ТРОГАЕТСЯ.
+     * ПАУЗА ПОСЛЕ ОТКАТА НА ЧЕКПОИНТ.
      * <p>
-     * Отсчёт - три точки, гаснущие по одной, и стрелка на старте. Никакого текста:
-     * одинаково читается на любом языке.
-     * <p>
-     * Двигаться и прыгать нельзя: смещение режет {@code PlayActivity}. Замедление
-     * здесь только ради эффекта - оно сужает поле зрения, и это читается как «замер».
+     * Сначала везде отсчёт точками по таймеру. Потом в 2D и «Копателе» забег сразу идёт
+     * дальше, а в обычном 3D игрок стоит с «БЕГИ!», пока сам не двинется вперёд: музыка и
+     * время трогаются ровно с его первым шагом. Повороты головой паузу не снимают. Шаг
+     * ловит {@code PlayActivity} и зовёт {@link #resumeFromCheckpointPause()}.
      */
     private void runCheckpointPause(int checkpointIndex, long pauseMillis, @NonNull Location anchor) {
         int token = ++this.checkpointPauseToken;
         this.checkpointPauseFloorY = findPauseFloorY(anchor);
         this.checkpointPauseAnchor = anchor.clone();
-        this.checkpointPauseUntil = System.currentTimeMillis() + pauseMillis;
-
-        int pauseTicks = (int) Math.max(3L, pauseMillis / 50L);
+        this.checkpointPauseStartedAt = System.currentTimeMillis();
+        this.checkpointPauseIndex = checkpointIndex;
         this.player.setVelocity(new org.bukkit.util.Vector(0, 0, 0));
 
+        boolean waitForMove = !ru.sortix.parkourbeat.twod.TwoDManager.isTwoD(this.level)
+            && !ru.sortix.parkourbeat.digger.DiggerManager.isDigger(this.level);
+
+        // Сначала, как и раньше, отсчёт точками: игрок стоит и приходит в себя.
+        this.checkpointWaitingForMove = false;
+        this.checkpointPauseUntil = System.currentTimeMillis() + pauseMillis;
+        int pauseTicks = (int) Math.max(3L, pauseMillis / 50L);
         String[] frames = {"&f\u25CF \u25CF \u25CF", "&f\u25CF \u25CF", "&f\u25CF"};
         int stepTicks = Math.max(1, pauseTicks / frames.length);
         Duration stepStay = Duration.ofMillis(stepTicks * 50L + 100L);
@@ -1157,22 +1170,77 @@ public class Game {
 
         this.getPlugin().getServer().getScheduler().runTaskLater(this.getPlugin(), () -> {
             if (!this.isPauseAlive(token)) return;
-            this.endCheckpointPause();
+            if (waitForMove) {
+                this.startWaitingForMove(token);
+            } else {
+                this.startAfterCheckpointPause(true);
+            }
+        }, (long) frames.length * stepTicks);
+    }
 
+    /** После отсчёта в 3D: «БЕГИ!», пока игрок сам не шагнёт вперёд. */
+    private void startWaitingForMove(int token) {
+        this.checkpointPauseUntil = Long.MAX_VALUE;
+        this.checkpointWaitingForMove = true;
+        String text = "&f&l" + ru.sortix.parkourbeat.decor.Tr.t(PlayerLang.of(this.player), "БЕГИ!", "RUN!", "БІЖИ!");
+        this.player.playSound(this.player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 1.0f, 2.0f);
+        // Титл держится 1,5 с, обновляем раньше, чтобы не мигал.
+        new org.bukkit.scheduler.BukkitRunnable() {
+            @Override
+            public void run() {
+                if (!Game.this.isPauseAlive(token)) {
+                    this.cancel();
+                    return;
+                }
+                Game.this.player.showTitle(Title.title(PbText.of(text), Component.empty(),
+                    Title.Times.of(Duration.ZERO, Duration.ofMillis(1500), Duration.ZERO)));
+            }
+        }.runTaskTimer(this.getPlugin(), 0L, 15L);
+    }
+
+    /** Ждём ли первого шага игрока (3D после отката на чекпоинт). */
+    public boolean isWaitingForCheckpointMove() {
+        return this.checkpointWaitingForMove && this.isCheckpointPaused();
+    }
+
+    /** Сколько игрок уже стоит на паузе. */
+    public long getCheckpointPauseElapsed() {
+        return this.checkpointPauseStartedAt == 0L ? 0L : System.currentTimeMillis() - this.checkpointPauseStartedAt;
+    }
+
+    /** Игрок двинулся вперёд после отката: забег, время и музыка трогаются с этого шага. */
+    public void resumeFromCheckpointPause() {
+        if (!this.isWaitingForCheckpointMove()) return;
+        this.startAfterCheckpointPause(false);
+    }
+
+    private void startAfterCheckpointPause(boolean countdown) {
+        int checkpointIndex = this.checkpointPauseIndex;
+        this.endCheckpointPause();
+
+        if (countdown) {
             this.player.showTitle(Title.title(PbText.of("&a&l\u25B6"), Component.empty(),
                 Title.Times.of(Duration.ZERO, Duration.ofMillis(300), Duration.ofMillis(200))));
             this.player.playSound(this.player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 1.0f, 2.0f);
+        } else {
+            this.player.clearTitle();
+        }
 
-            // Время трогается ровно вместе с музыкой. Прошлый кусок заглушён ещё до
-            // телепорта, так что обходной задержки на пару тиков тут не нужно.
-            long now = System.currentTimeMillis();
-            this.songStartedAtMillis = now - this.checkpointOffsets.get(checkpointIndex);
-            this.songStoppedAtMillis = 0L;
-            this.playSliceFrom(checkpointIndex + 2);
+        // Время трогается ровно вместе с музыкой. Прошлый кусок заглушён ещё до
+        // телепорта, так что обходной задержки на пару тиков тут не нужно.
+        long now = System.currentTimeMillis();
+        this.songStartedAtMillis = now - this.checkpointOffsets.get(checkpointIndex);
+        this.songStoppedAtMillis = 0L;
+        this.playSliceFrom(checkpointIndex + 2);
 
-            // Отпустил Ctrl, пока стоял, - наказание начнётся, как только кончится грейс.
-            this.gameMoveHandler.onCheckpointResume(this.player);
-        }, (long) frames.length * stepTicks);
+        // Судейство (прыжки, направление) после долгого стояния начинается с этого шага,
+        // а не с момента телепорта: короткий грейс, как после портала.
+        UserActivity activity = this.getPlugin().get(ActivityManager.class).getActivity(this.player);
+        PlayActivity pa = activity instanceof PlayActivity found ? found
+            : activity instanceof EditActivity editor ? editor.getTestingActivity() : null;
+        if (pa != null) pa.applyJudgementGrace(400L);
+
+        this.gameMoveHandler.onCheckpointResume(this.player);
     }
 
     private boolean isPauseAlive(int token) {
@@ -1187,6 +1255,8 @@ public class Game {
         if (this.checkpointPauseUntil == 0L) return;
         this.checkpointPauseUntil = 0L;
         this.checkpointPauseAnchor = null;
+        this.checkpointWaitingForMove = false;
+        this.checkpointPauseStartedAt = 0L;
         this.checkpointPauseToken++;
         if (!this.player.isOnline()) return;
         if (PAUSE_SLOW != null) this.player.removePotionEffect(PAUSE_SLOW);
@@ -1342,6 +1412,8 @@ public class Game {
 
     public void applyDamage(double amount) {
         if (this.displayTimecode) return;
+        // В практике урона нет совсем: ни за пропущенный прыжок, ни за отпущенный бег.
+        if (this.hasModifier(Modifier.PRACTICE)) return;
 
         amount *= this.getDamageScale();
 
@@ -1391,8 +1463,8 @@ public class Game {
                 reasonSecondLine == null ? Component.empty() : reasonSecondLine,
                 FINISH_REASON_TITLE_TIMES
             ));
-            this.player.playEffect(EntityEffect.HURT);
-            this.player.playSound(this.player.getLocation(), Sound.ENTITY_WOLF_HURT, 1.0F, 1.0F);
+            // Практика: просто откат назад, без «удара» и звука урона.
+            this.player.playSound(this.player.getLocation(), Sound.ENTITY_ENDERMAN_TELEPORT, 0.5F, 1.4F);
 
             Location rewind = this.level.getSpawn();
             UserActivity activity = this.getPlugin().get(ActivityManager.class).getActivity(this.player);
@@ -1453,45 +1525,48 @@ public class Game {
                 + " показан=" + isNewPR);
         }
 
-        this.stopMusic();
+        Runnable tail = () -> {
+            this.stopMusic();
 
-        CompletionParticle fallParticle = this.level.getLightShow().getLoseParticle();
+            CompletionParticle fallParticle = this.level.getLightShow().getLoseParticle();
 
-        if (isNewPR) {
-            String gradeColor = grade.getColorCode();
-            this.sendProgressRecordMessage(submission);
+            if (isNewPR) {
+                String gradeColor = grade.getColorCode();
+                this.sendProgressRecordMessage(submission);
 
-            String lang = PlayerLang.of(this.player);
-            Component title = Lang.text(lang, "game.title.record_personal");
-            Component subtitle = Lang.text(lang, "game.subtitle.progress",
-                "%progress%", String.format(java.util.Locale.ROOT, "%s%.0f%%", gradeColor, currentProgress));
+                String lang = PlayerLang.of(this.player);
+                Component title = Lang.text(lang, "game.title.record_personal");
+                Component subtitle = Lang.text(lang, "game.subtitle.progress",
+                    "%progress%", String.format(java.util.Locale.ROOT, "%s%.0f%%", gradeColor, currentProgress));
 
-            this.player.showTitle(Title.title(title, subtitle, FINISH_REASON_TITLE_TIMES));
+                this.player.showTitle(Title.title(title, subtitle, FINISH_REASON_TITLE_TIMES));
+                TeleportUtils.teleportAsync(this.getPlugin(), this.player, this.getAlignedSpawn()).whenComplete((success, throwable) -> {
+                    try {
+                        if (fallParticle != null) fallParticle.play(this.player);
+                        this.resetLevelGame(null, null, false);
+                    } catch (Throwable t) {
+                        this.getPlugin().getLogger().log(java.util.logging.Level.SEVERE, "Unable to reset game", t);
+                    }
+                });
+                return;
+            }
             TeleportUtils.teleportAsync(this.getPlugin(), this.player, this.getAlignedSpawn()).whenComplete((success, throwable) -> {
                 try {
                     if (fallParticle != null) fallParticle.play(this.player);
-                    this.resetLevelGame(null, null, false);
+                    String progress = this.bossBar == null ? null : String.format("%.0f", this.bossBar.progress() * 100f);
+                    this.resetLevelGame(
+                        reasonFirstLine,
+                        reasonSecondLine != null
+                            ? reasonSecondLine
+                            : progress == null ? Component.empty() : LangOptions.level_play_progress.getComponent(player, new Placeholders("%value%", progress)),
+                        false
+                    );
                 } catch (Throwable t) {
                     this.getPlugin().getLogger().log(java.util.logging.Level.SEVERE, "Unable to reset game", t);
                 }
             });
-            return;
-        }
-        TeleportUtils.teleportAsync(this.getPlugin(), this.player, this.getAlignedSpawn()).whenComplete((success, throwable) -> {
-            try {
-                if (fallParticle != null) fallParticle.play(this.player);
-                String progress = this.bossBar == null ? null : String.format("%.0f", this.bossBar.progress() * 100f);
-                this.resetLevelGame(
-                    reasonFirstLine,
-                    reasonSecondLine != null
-                        ? reasonSecondLine
-                        : progress == null ? Component.empty() : LangOptions.level_play_progress.getComponent(player, new Placeholders("%value%", progress)),
-                    false
-                );
-            } catch (Throwable t) {
-                this.getPlugin().getLogger().log(java.util.logging.Level.SEVERE, "Unable to reset game", t);
-            }
-        });
+        };
+        tail.run();
     }
 
     public void completeLevel() {
@@ -2015,7 +2090,9 @@ public class Game {
             ru.sortix.parkourbeat.ui.ActionBarFade.show(this.player, result, banner, mini);
         }
 
-        if (points != null) {
+        // заголовок на экране один: очки стёрли бы идущую вспышку на весь экран,
+        // поэтому пока она идёт, крупные очки просто не показываются
+        if (points != null && !ru.sortix.parkourbeat.ui.ScreenFlash.isActive(this.player)) {
             this.player.showTitle(Title.title(
                 Component.empty(),
                 points,
@@ -2209,9 +2286,16 @@ public class Game {
                 if (this.level.getLevelSettings().getGameSettings().isThreeSixtyLevel()) {
                     distance = this.getPassedHeight();
                 } else {
-                    distance = this.packetsAdapter.isWatchingPosition(this.player)
-                        ? this.getPassedDistance(true)
-                        : this.getPassedDistance(false);
+                    // Шкала шоу та же, что у предпросмотра в редакторе: расстояние вдоль
+                    // уровня от старта, и БЕЗ обрезки по концу пути. Раньше позиция
+                    // упиралась в последнюю точку пути, и всё, что строитель поставил
+                    // дальше неё (путь ещё не дорисован, тест без конца), в тесте не
+                    // наступало никогда, хотя в редакторе было видно.
+                    org.bukkit.util.Vector position = this.packetsAdapter.isWatchingPosition(this.player)
+                        ? this.packetsAdapter.getPosition(this.player)
+                        : this.player.getLocation().toVector();
+                    distance = Math.max(0.0D,
+                        ru.sortix.parkourbeat.levels.LightShowPositions.getSignedDistance(this.level, position));
                 }
                 long positionMillis = Math.round((distance / BLOCKS_PER_SECOND) * 1000.0D);
 

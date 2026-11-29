@@ -21,10 +21,16 @@ import java.util.List;
 
 import ru.sortix.parkourbeat.utils.text.PbText;
 public class CreateMarkerItem extends EditorItem {
+    /** Последний слот хотбара: в тесте он свободен (ноклип выдаётся только в постройке). */
+    public static final int SLOT = 8;
+    /** Модель плюсика в РП (items/diamond.json). */
+    public static final int MODEL = 9005;
+
     private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.legacyAmpersand();
 
     public CreateMarkerItem(@NonNull ParkourBeat plugin, String lang, int slot) {
-        super(plugin, lang, slot, 0, ItemUtils.create(Material.NOTE_BLOCK, meta -> {
+        super(plugin, lang, slot, 0, ItemUtils.create(Material.DIAMOND, meta -> {
+            meta.setCustomModelData(MODEL);
             meta.displayName(PbText.of(Lang.raw(lang, "auto.create_marker_item.create_marker_item.1"))
                 .decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false));
 

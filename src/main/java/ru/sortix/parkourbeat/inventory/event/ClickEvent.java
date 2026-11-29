@@ -21,7 +21,20 @@ public class ClickEvent {
 
     @Nullable
     public static ClickEvent newInstance(@NonNull InventoryClickEvent event) {
-        boolean isMiddle = event.getClick() == org.bukkit.event.inventory.ClickType.MIDDLE;
+        return newInstance(event, false);
+    }
+
+    /**
+     * @param dropAsMiddle Q (выбросить) над предметом считать нажатием колёсика.
+     *                     Клик колёсиком клиент шлёт только в творческом режиме, а Q - в
+     *                     любом. В остальных меню Q не делает ничего, как и раньше.
+     */
+    @Nullable
+    public static ClickEvent newInstance(@NonNull InventoryClickEvent event, boolean dropAsMiddle) {
+        org.bukkit.event.inventory.ClickType type = event.getClick();
+        boolean isDrop = type == org.bukkit.event.inventory.ClickType.DROP
+            || type == org.bukkit.event.inventory.ClickType.CONTROL_DROP;
+        boolean isMiddle = type == org.bukkit.event.inventory.ClickType.MIDDLE || (dropAsMiddle && isDrop);
 
         boolean isLeft;
         if (isMiddle) {

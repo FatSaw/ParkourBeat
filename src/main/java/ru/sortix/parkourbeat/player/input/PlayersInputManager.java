@@ -29,6 +29,8 @@ import java.util.concurrent.CompletableFuture;
 public class PlayersInputManager implements PluginManager, Listener {
     private final ParkourBeat plugin;
     private final Map<Player, InputRequest> requestedPlayers = new HashMap<>();
+    /** Ввод через окно игры: на ползунки нужно больше времени, чем на строку в чат. */
+    private final Map<java.util.UUID, Integer> minTimeoutTicks = new java.util.concurrent.ConcurrentHashMap<>();
 
     public PlayersInputManager(@NonNull ParkourBeat plugin) {
         this.plugin = plugin;
@@ -52,6 +54,8 @@ public class PlayersInputManager implements PluginManager, Listener {
             throw new IllegalStateException("Already waiting input from player " + player.getName());
         }
 
+        Integer extended = this.minTimeoutTicks.remove(player.getUniqueId());
+        if (extended != null) timeoutTicks = Math.max(timeoutTicks, extended);
         CompletableFuture<PlayerInput> future = new CompletableFuture<>();
         this.requestedPlayers.put(player, new InputRequest(type, future));
         this.plugin
@@ -67,6 +71,24 @@ public class PlayersInputManager implements PluginManager, Listener {
                 },
                 timeoutTicks);
         return future;
+    }
+
+    /** Следующий запрос ввода у игрока ждёт не меньше стольких тиков. */
+    public void extendNextTimeout(@NonNull Player player, int ticks) {
+        this.minTimeoutTicks.put(player.getUniqueId(), ticks);
+    }
+
+    /**
+     * Ответ из окна игры (палитра, ползунки): как будто игрок написал это в чат.
+     *
+     * @return false - ввода уже никто не ждёт (время вышло или отменили)
+     */
+    public boolean submit(@NonNull Player player, @NonNull String message) {
+        InputRequest request = this.requestedPlayers.get(player);
+        if (request == null || request.type != PlayerInputType.CHAT) return false;
+        this.requestedPlayers.remove(player);
+        request.future.complete(new ChatInput(message));
+        return true;
     }
 
     @EventHandler(priority = EventPriority.LOWEST)

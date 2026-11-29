@@ -35,7 +35,10 @@ public class CommandPbLlmEffects {
     }
 
     @Execute
-    @Permission("parkourbeat.command.pbllmeffects")
+    // Право то же, что у редактора: команда и так работает только внутри редактора
+    // своего уровня. Отдельное право никому не выдавали, и строители упирались в
+    // «нет прав», хотя сами чудоэффекты в меню у них есть.
+    @Permission(ru.sortix.parkourbeat.constant.PermissionConstants.COMMAND_PERMISSION + "edit")
     public void onCommand(@Context Player player, @Join String line) {
         if (line == null || line.trim().isEmpty()) {
             player.sendMessage(PbText.of(Lang.raw(PlayerLang.of(player), "auto.command_pb_llm_effects.on_command.1")));

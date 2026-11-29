@@ -83,7 +83,11 @@ public class CommandRoot implements CommandExecutor, TabCompleter {
         new Entry("physicsdebug", "parkourbeat.command.physicsdebug"),
         new Entry("tptoworld", "parkourbeat.command.tptoworld"),
         new Entry("bypassprivate", "parkourbeat.command.bypassprivate"),
-        new Entry("convertdata", "parkourbeat.command.convertdata")
+        new Entry("convertdata", "parkourbeat.command.convertdata"),
+        new Entry("noclip", "parkourbeat.command.edit"),
+        new Entry("lvlspawn", "parkourbeat.command.edit"),
+        new Entry("lvlfinish", "parkourbeat.command.edit"),
+        new Entry("subtitles", null)
     );
 
     private final @NonNull ParkourBeat plugin;

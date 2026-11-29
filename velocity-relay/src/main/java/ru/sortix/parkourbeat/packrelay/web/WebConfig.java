@@ -15,7 +15,12 @@ public final class WebConfig {
     public int port = 25700;
     public String publicBaseUrl = "http://127.0.0.1:25700/";
     public String musicDirectory = "plugins/amusic/Music";
-    public int maxTracksPerPlayer = 8;
+    /**
+     * Значение из web.properties - запасное. Если в config.yml ParkourBeat задан
+     * own_tracks.max_per_player, бэкенд присылает его с каждым запросом и оно
+     * применяется сразу, без перезапуска прокси.
+     */
+    public volatile int maxTracksPerPlayer = 8;
     public long maxTrackSizeBytes = 30L * 1024L * 1024L;
     public long tokenLifetimeMillis = 15L * 60L * 1000L;
     public boolean httpsEnabled = false;

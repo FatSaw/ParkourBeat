@@ -125,17 +125,41 @@ public class GlowingBarriersListener implements Listener {
             .remove(level, GlowingBarrier.getPositionKey(block));
     }
 
+    /** Когда игроку последний раз писали про /edit - чтобы не заспамить чат, выбрасывая всё подряд. */
+    private final java.util.Map<java.util.UUID, Long> toolsDropNotice = new java.util.HashMap<>();
+
+    /**
+     * В редакторе всё выброшенное сразу исчезает (мусора в мире уровня не остаётся).
+     * Инструменты строителя тоже можно выбросить - освободить хотбар под блоки; вернуть
+     * их можно командой /edit, о чём и пишем в чат.
+     */
     @EventHandler(priority = EventPriority.HIGHEST)
     public void on(@NonNull PlayerDropItemEvent event) {
-        if (this.getEditActivity(event.getPlayer()) == null) return;
+        Player player = event.getPlayer();
+        EditActivity activity = this.getEditActivity(player);
+        if (activity == null) return;
+        // Режим декора сам решает, что значит Q (открывает настройки), - не вмешиваемся.
+        if (this.plugin.get(ru.sortix.parkourbeat.decor.DecorEditMode.class).isActive(player)) return;
 
         ItemStack stack = event.getItemDrop().getItemStack();
-        if (this.plugin.get(ItemsManager.class).isRegisteredItem(stack)) {
-            event.setCancelled(true);
-            return;
-        }
+        boolean tool = this.plugin.get(ItemsManager.class).isRegisteredItem(stack) || activity.isEditorTool(stack);
         event.setCancelled(false);
         event.getItemDrop().remove();
+        if (!tool) return;
+
+        long now = System.currentTimeMillis();
+        Long last = this.toolsDropNotice.get(player.getUniqueId());
+        if (last != null && now - last < 3000L) return;
+        this.toolsDropNotice.put(player.getUniqueId(), now);
+        player.sendMessage(ru.sortix.parkourbeat.utils.lang.Lang.text(player, "item.editor.tools.dropped")
+            .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/edit"))
+            .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
+                ru.sortix.parkourbeat.utils.lang.Lang.text(player, "item.editor.tools.dropped_hover"))));
+    }
+
+    @EventHandler
+    public void on(@NonNull org.bukkit.event.player.PlayerQuitEvent event) {
+        this.toolsDropNotice.remove(event.getPlayer().getUniqueId());
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)

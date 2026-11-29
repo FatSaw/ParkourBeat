@@ -133,6 +133,8 @@ public class PlayerSettingsManager implements PluginManager {
     }
 
     private final Map<UUID, Boolean> hideReplays = new ConcurrentHashMap<>();
+
+    private final Map<UUID, Boolean> hideSubtitles = new ConcurrentHashMap<>();
     private final Map<UUID, ReplayAccess> replayAccess = new ConcurrentHashMap<>();
     /** Закреплённые реплеи: id забегов, которые игрок вывел вперёд в своём профиле. */
     private final Map<UUID, java.util.LinkedHashSet<Long>> pinnedReplays = new ConcurrentHashMap<>();
@@ -166,6 +168,7 @@ public class PlayerSettingsManager implements PluginManager {
                 this.musicNoticeShown.put(playerId, config.getInt(key + ".music_notice_shown", 0));
                 this.autoAfkMinutes.put(playerId, config.getInt(key + ".auto_afk_minutes", 0));
                 this.hideReplays.put(playerId, config.getBoolean(key + ".hide_replays", false));
+                if (config.getBoolean(key + ".hide_subtitles", false)) this.hideSubtitles.put(playerId, true);
                 this.teleportAccess.put(playerId, TeleportAccess.parse(
                     config.getString(key + ".teleport_access"), TeleportAccess.ALL));
 
@@ -198,6 +201,7 @@ public class PlayerSettingsManager implements PluginManager {
             ids.addAll(this.musicNoticeShown.keySet());
             ids.addAll(this.autoAfkMinutes.keySet());
             ids.addAll(this.hideReplays.keySet());
+            ids.addAll(this.hideSubtitles.keySet());
             ids.addAll(this.teleportAccess.keySet());
             ids.addAll(this.replayAccess.keySet());
             ids.addAll(this.pinnedReplays.keySet());
@@ -213,6 +217,7 @@ public class PlayerSettingsManager implements PluginManager {
                 config.set(key + ".music_notice_shown", this.getMusicNoticeShown(playerId));
                 config.set(key + ".auto_afk_minutes", this.getAutoAfkMinutes(playerId));
                 config.set(key + ".hide_replays", this.areReplaysHidden(playerId));
+                config.set(key + ".hide_subtitles", this.areSubtitlesHidden(playerId) ? true : null);
                 config.set(key + ".teleport_access", this.getTeleportAccess(playerId).name());
                 config.set(key + ".replay_access", this.getReplayAccess(playerId).name());
 
@@ -306,6 +311,15 @@ public class PlayerSettingsManager implements PluginManager {
 
     public void setAutoAfkMinutes(@NonNull UUID playerId, int minutes) {
         this.autoAfkMinutes.put(playerId, minutes);
+    }
+
+    /** Игрок выключил субтитры песен (шоу из субтитров на уровнях). */
+    public boolean areSubtitlesHidden(@NonNull UUID playerId) {
+        return Boolean.TRUE.equals(this.hideSubtitles.get(playerId));
+    }
+
+    public void setSubtitlesHidden(@NonNull UUID playerId, boolean hidden) {
+        this.hideSubtitles.put(playerId, hidden);
     }
 
     public boolean areReplaysHidden(@NonNull UUID playerId) {

@@ -30,6 +30,7 @@ import ru.sortix.parkourbeat.utils.lang.LangOptions.Placeholders;
 import ru.sortix.parkourbeat.world.TeleportUtils;
 import ru.sortix.parkourbeat.ui.Icons;
 
+import javax.annotation.Nullable;
 import java.util.*;
 import java.util.function.Predicate;
 
@@ -44,8 +45,11 @@ public class LevelsListMenu extends PaginatedMenu<ParkourBeat, GameSettings> {
 
     /** Показывать только 2D-уровни. */
     private boolean onlyTwoD = false;
-    /** Какие уровни показывать: вкладки режимов сверху. По умолчанию - обычные 3D. */
-    private ru.sortix.parkourbeat.twod.LevelMode modeFilter = ru.sortix.parkourbeat.twod.LevelMode.THREE_D;
+    /**
+     * Какие уровни показывать: вкладки режимов сверху. В общем списке по умолчанию -
+     * обычные 3D; в своих уровнях и на модерации - null, то есть все режимы.
+     */
+    private @Nullable ru.sortix.parkourbeat.twod.LevelMode modeFilter = ru.sortix.parkourbeat.twod.LevelMode.THREE_D;
 
     /**
      * Показывать только дуэльные карты. Включается из {@code /duel}: там список нужен
@@ -63,7 +67,9 @@ public class LevelsListMenu extends PaginatedMenu<ParkourBeat, GameSettings> {
         DIFFICULTY_ASC("difficulty_asc"),
         DIFFICULTY_DESC("difficulty_desc"),
         POPULAR("popular"),
-        DATE_NEWEST("date_newest");
+        DATE_NEWEST("date_newest"),
+        /** По средней оценке (звёздам), при равенстве - у кого больше оценок. */
+        TOP_RATED("top_rated");
 
         private final @NonNull String langKey;
 
@@ -81,25 +87,206 @@ public class LevelsListMenu extends PaginatedMenu<ParkourBeat, GameSettings> {
         }
     }
 
-    /** Витрина 7x3 в центре окна (см. фон menu_levels в РП). */
+    /**
+     * РАСКЛАДКА ПОД ФОН menu_levels2 (РП). Номера - сырые слоты окна:
+     * <pre>
+     *   0 [X]   1..4 «Создать» (тонкая полоска)   5..8 «Мои уровни» (тонкая полоска)
+     *   11..15 [3D][2D][КОП][ДУЭЛЬ][360] - вкладки режимов
+     *   19..25, 28..34, 37..43 - витрина 7x3 (ряды 2-4)
+     *   47 [<]  48..50 «2/5»  51 [>]                                         (ряд 5)
+     *   --- ниже - на месте инвентаря игрока (BottomPanelPackets) ---
+     *   54..56 «Лучшие»  57..59 «Все»  60..62 «Новые» - вкладки по три слота
+     *   ряд 63..71 пустой - там подпись «СЛОЖНОСТЬ»
+     *   74..78 - клавиши сложностей
+     *   83..87 - широкая кнопка порядка «От лёгких / От сложных»
+     * </pre>
+     * Всё нарисовано на фоне (заголовке окна), кнопки здесь - прозрачные предметы с
+     * подсказкой и рамкой наведения. Состояния (что нажато, номер страницы, подписи
+     * полосок) накладываются в заголовке поверх фона, см. {@link #currentTitle()}.
+     */
     private static final int[] CONTENT_SLOTS = {
-        9, 10, 11, 12, 13, 14, 15, 16, 17,
-        18, 19, 20, 21, 22, 23, 24, 25, 26,
-        27, 28, 29, 30, 31, 32, 33, 34, 35
+        19, 20, 21, 22, 23, 24, 25,
+        28, 29, 30, 31, 32, 33, 34,
+        37, 38, 39, 40, 41, 42, 43
     };
 
-    /** Фильтр по сложностям: пусто - показываются все. */
-    private final java.util.EnumSet<LevelDifficulty> difficultyFilter = java.util.EnumSet.noneOf(LevelDifficulty.class);
+    private static final int CLOSE_SLOT = 0;
+    private static final int BAR_LEFT_FIRST = 1;
+    private static final int BAR_RIGHT_FIRST = 5;
+    private static final int BARS_HOVER_Y = 17;
+    private static final int BARS_HOVER_H = 18;
+
+    private static final int MODES_COLUMN = 2;
+    private static final int MODES_FIRST_SLOT = 9 + MODES_COLUMN;
+    private static final int MODES_HOVER_Y = 35;
+    private static final int MODES_HOVER_H = 18;
+    private static final ru.sortix.parkourbeat.twod.LevelMode[] MODES = {
+        ru.sortix.parkourbeat.twod.LevelMode.THREE_D, ru.sortix.parkourbeat.twod.LevelMode.TWO_D,
+        ru.sortix.parkourbeat.twod.LevelMode.DIGGER, ru.sortix.parkourbeat.twod.LevelMode.DUEL,
+        ru.sortix.parkourbeat.twod.LevelMode.THREE_SIXTY};
+
+    private static final int PAGE_PREV_COLUMN = 2;
+    private static final int PAGE_NEXT_COLUMN = 6;
+    private static final int PAGE_PREV_SLOT = 5 * 9 + PAGE_PREV_COLUMN;
+    private static final int PAGE_FIRST_SLOT = 5 * 9 + 3;
+    private static final int PAGE_NEXT_SLOT = 5 * 9 + PAGE_NEXT_COLUMN;
+    private static final int PAGER_HOVER_Y = 107;
+    private static final int PAGER_HOVER_H = 18;
+
+    /** Вкладки слева направо: по оценкам, все уровни (прежний порядок), новые. */
+    private static final int TAB_BEST = 0;
+    private static final int TAB_ALL = 1;
+    private static final int TAB_NEW = 2;
+    private static final int TABS_FIRST_SLOT = 6 * 9;
+    private static final int TABS_HOVER_Y = 138;
+    private static final int TABS_HOVER_H = 18;
+
+    /** Клавиши сложностей - колонки 2..6 третьего ряда инвентаря. */
+    private static final int KEYS_COLUMN = 2;
+    private static final int KEYS_FIRST_SLOT = 8 * 9 + KEYS_COLUMN;
+
+    /** Широкая кнопка порядка - колонки 2..6 хотбара. */
+    private static final int ORDER_FIRST_SLOT = 9 * 9 + 2;
+    private static final int ORDER_HOVER_Y = 196;
+    private static final int ORDER_HOVER_H = 18;
+
+    /**
+     * Выключенные сложности. Как у фильтров на других серверах: по умолчанию включены
+     * все, клик по клавише выключает сложность (и снова включает).
+     */
+    private final java.util.EnumSet<LevelDifficulty> disabledDifficulties = java.util.EnumSet.noneOf(LevelDifficulty.class);
+    /** Порядок во вкладке «Все»: false - от лёгких к сложным (как раньше), true - наоборот. */
+    private boolean hardFirst = false;
 
     private static final LevelDifficulty[] FILTER_DIFFICULTIES = {LevelDifficulty.EASY, LevelDifficulty.NORMAL,
         LevelDifficulty.HARD, LevelDifficulty.EXPERT, LevelDifficulty.EXPERT_PLUS};
 
+    /**
+     * Заголовок окна - это и есть фон меню. Надписи «Список карт» больше нет: название
+     * меню и так стоит на баннере сверху.
+     * <p>
+     * Всё, что меняется от состояния, накладывается здесь же поверх фона: подписи
+     * полосок, вдавленные вкладки, погашенные стрелки, номер страницы, вдавленные
+     * клавиши выключенных сложностей и подпись кнопки порядка.
+     *
+     * @param mode номер выбранной вкладки режима в {@link #MODES} или -1 (все режимы)
+     */
     @NonNull
-    private static net.kyori.adventure.text.Component title(String lang) {
-        return ru.sortix.parkourbeat.ui.Glyphs.menuTitle(ru.sortix.parkourbeat.ui.Glyphs.menuLevels(lang),
-            ru.sortix.parkourbeat.ui.Icons.Icon.SEARCH.component()
-                .append(net.kyori.adventure.text.Component.text(" "))
-                .append(LangOptions.inventory_levellist_title.getComponent(lang)));
+    private static net.kyori.adventure.text.Component title(String lang, int leftBar, int rightBar, int mode,
+                                                            int page, int pages, int tab,
+                                                            @NonNull java.util.Set<LevelDifficulty> disabled,
+                                                            boolean hardFirst) {
+        List<ru.sortix.parkourbeat.ui.Glyphs.TitleLabel> overlays = new ArrayList<>();
+        overlays.add(new ru.sortix.parkourbeat.ui.Glyphs.TitleLabel(ru.sortix.parkourbeat.ui.Glyphs.levelsBarLabel(lang, leftBar), ru.sortix.parkourbeat.ui.Glyphs.LEVELS_BAR_X[0], ru.sortix.parkourbeat.ui.Glyphs.LEVELS_BAR_WIDTH));
+        overlays.add(new ru.sortix.parkourbeat.ui.Glyphs.TitleLabel(ru.sortix.parkourbeat.ui.Glyphs.levelsBarLabel(lang, rightBar), ru.sortix.parkourbeat.ui.Glyphs.LEVELS_BAR_X[1], ru.sortix.parkourbeat.ui.Glyphs.LEVELS_BAR_WIDTH));
+        if (mode >= 0) {
+            overlays.add(new ru.sortix.parkourbeat.ui.Glyphs.TitleLabel(ru.sortix.parkourbeat.ui.Glyphs.levelsModePressed(mode), 7 + 18 * (MODES_COLUMN + mode), ru.sortix.parkourbeat.ui.Glyphs.LEVELS_MODE_WIDTH));
+        }
+        if (page <= 1) {
+            overlays.add(new ru.sortix.parkourbeat.ui.Glyphs.TitleLabel(ru.sortix.parkourbeat.ui.Glyphs.LEVELS_PAGER_PREV_OFF, ru.sortix.parkourbeat.ui.Glyphs.LEVELS_PAGER_PREV_X, ru.sortix.parkourbeat.ui.Glyphs.LEVELS_PAGER_WIDTH));
+        }
+        if (page >= pages) {
+            overlays.add(new ru.sortix.parkourbeat.ui.Glyphs.TitleLabel(ru.sortix.parkourbeat.ui.Glyphs.LEVELS_PAGER_NEXT_OFF, ru.sortix.parkourbeat.ui.Glyphs.LEVELS_PAGER_NEXT_X, ru.sortix.parkourbeat.ui.Glyphs.LEVELS_PAGER_WIDTH));
+        }
+        overlays.add(ru.sortix.parkourbeat.ui.Glyphs.levelsPageText(page, pages));
+        overlays.add(new ru.sortix.parkourbeat.ui.Glyphs.TitleLabel(ru.sortix.parkourbeat.ui.Glyphs.levelsTabPressed(lang, tab), ru.sortix.parkourbeat.ui.Glyphs.LEVELS_TAB_X[tab], ru.sortix.parkourbeat.ui.Glyphs.LEVELS_TAB_WIDTH));
+        for (int i = 0; i < FILTER_DIFFICULTIES.length; i++) {
+            if (!disabled.contains(FILTER_DIFFICULTIES[i])) continue;
+            overlays.add(new ru.sortix.parkourbeat.ui.Glyphs.TitleLabel(ru.sortix.parkourbeat.ui.Glyphs.LEVELS_KEY_DOWN, ru.sortix.parkourbeat.ui.Glyphs.levelsKeyX(KEYS_COLUMN + i), ru.sortix.parkourbeat.ui.Glyphs.LEVELS_KEY_WIDTH));
+        }
+        overlays.add(new ru.sortix.parkourbeat.ui.Glyphs.TitleLabel(ru.sortix.parkourbeat.ui.Glyphs.levelsOrderLabel(lang, hardFirst), ru.sortix.parkourbeat.ui.Glyphs.LEVELS_ORDER_LABEL_X, ru.sortix.parkourbeat.ui.Glyphs.LEVELS_ORDER_LABEL_WIDTH));
+        return ru.sortix.parkourbeat.ui.Glyphs.menuTitle(ru.sortix.parkourbeat.ui.Glyphs.menuLevels2(lang), null, overlays);
+    }
+
+    /** Подписи полосок сверху для режима списка (без счётчиков - для первого заголовка). */
+    private static int[] barLabels(@NonNull DisplayMode mode, boolean resetsPending) {
+        return switch (mode) {
+            case RANKED, UNRANKED -> new int[]{ru.sortix.parkourbeat.ui.Glyphs.LEVELS_BAR_CREATE, ru.sortix.parkourbeat.ui.Glyphs.LEVELS_BAR_MY};
+            case SELF -> new int[]{ru.sortix.parkourbeat.ui.Glyphs.LEVELS_BAR_CREATE, ru.sortix.parkourbeat.ui.Glyphs.LEVELS_BAR_ALL};
+            case MODERATION -> new int[]{ru.sortix.parkourbeat.ui.Glyphs.LEVELS_BAR_FEEDBACK,
+                resetsPending ? ru.sortix.parkourbeat.ui.Glyphs.LEVELS_BAR_RESETS_PENDING : ru.sortix.parkourbeat.ui.Glyphs.LEVELS_BAR_RESETS};
+        };
+    }
+
+    private static boolean hasModeTabsSelectedByDefault(@NonNull DisplayMode mode) {
+        return mode == DisplayMode.RANKED || mode == DisplayMode.UNRANKED;
+    }
+
+    @NonNull
+    private static net.kyori.adventure.text.Component initialTitle(@NonNull ParkourBeat plugin, String lang,
+                                                                   @NonNull DisplayMode displayMode, @NonNull UUID ownerId) {
+        // Заголовок первого открытия сразу верный (сколько страниц, есть ли заявки):
+        // менять его потом - это лишний пакет открытия окна.
+        boolean pending = displayMode == DisplayMode.MODERATION
+            && plugin.get(ru.sortix.parkourbeat.stats.StatResetRequestManager.class).getPendingCount() > 0;
+        int[] bars = barLabels(displayMode, pending);
+        ru.sortix.parkourbeat.twod.LevelMode mode = defaultModeFilter(displayMode);
+        int count = filterLevels(plugin, displayMode, ownerId, mode, java.util.Set.of()).size();
+        int pages = Math.max(1, (count - 1) / CONTENT_SLOTS.length + 1);
+        return title(lang, bars[0], bars[1], modeIndex(mode), 1, pages, TAB_ALL, java.util.Set.of(), false);
+    }
+
+    @Nullable
+    private static ru.sortix.parkourbeat.twod.LevelMode defaultModeFilter(@NonNull DisplayMode displayMode) {
+        return hasModeTabsSelectedByDefault(displayMode) ? ru.sortix.parkourbeat.twod.LevelMode.THREE_D : null;
+    }
+
+    /** Уровни для списка без сортировки: режим списка, вкладка режима, выключенные сложности. */
+    @NonNull
+    private static List<GameSettings> filterLevels(@NonNull ParkourBeat plugin, @NonNull DisplayMode displayMode,
+                                                   @NonNull UUID ownerId,
+                                                   @Nullable ru.sortix.parkourbeat.twod.LevelMode mode,
+                                                   @NonNull java.util.Set<LevelDifficulty> disabled) {
+        Predicate<GameSettings> removeIf = switch (displayMode) {
+            case MODERATION -> gs -> gs.getModerationStatus() != ModerationStatus.ON_MODERATION;
+            case UNRANKED -> gs -> !gs.isPublicVisible();
+            case RANKED -> gs -> !gs.isPublicVisible();
+            case SELF -> gs -> !gs.canEdit(ownerId);
+        };
+        List<GameSettings> settings = new ArrayList<>(plugin.get(LevelsManager.class).getAvailableLevelsSettings());
+        settings.removeIf(removeIf);
+        // Вкладка режима (3D / 2D / Копатель / Дуэль / 360); null - все режимы.
+        if (mode != null) settings.removeIf(gs -> gs.getLevelMode() != mode);
+        if (!disabled.isEmpty()) settings.removeIf(gs -> disabled.contains(gs.getDifficulty()));
+        return settings;
+    }
+
+    private static int modeIndex(@Nullable ru.sortix.parkourbeat.twod.LevelMode mode) {
+        for (int i = 0; i < MODES.length; i++) {
+            if (MODES[i] == mode) return i;
+        }
+        return -1;
+    }
+
+    private static int tabOf(@NonNull SortMode mode) {
+        return switch (mode) {
+            case TOP_RATED -> TAB_BEST;
+            case DATE_NEWEST -> TAB_NEW;
+            default -> TAB_ALL;
+        };
+    }
+
+    private int pendingResets() {
+        return this.plugin.get(ru.sortix.parkourbeat.stats.StatResetRequestManager.class).getPendingCount();
+    }
+
+    @NonNull
+    private net.kyori.adventure.text.Component currentTitle() {
+        int[] bars = barLabels(this.displayMode, this.displayMode == DisplayMode.MODERATION && this.pendingResets() > 0);
+        int pages = Math.max(1, this.getMaxPageNumber());
+        int page = Math.max(1, Math.min(pages, this.getCurrentPageNumber()));
+        return title(this.lang, bars[0], bars[1], modeIndex(this.modeFilter), page, pages,
+            tabOf(this.sortMode), this.disabledDifficulties, this.hardFirst);
+    }
+
+    /** Перерисовать всё, что нарисовано в заголовке. */
+    private void refreshTitle() {
+        this.updateTitle(this.currentTitle());
+    }
+
+    @Override
+    protected boolean usesBottomPanel() {
+        return true;
     }
 
     @NonNull
@@ -109,7 +296,9 @@ public class LevelsListMenu extends PaginatedMenu<ParkourBeat, GameSettings> {
     }
 
     public LevelsListMenu(@NonNull ParkourBeat plugin, String lang, @NonNull DisplayMode displayMode, @NonNull Player viewer, @NonNull UUID ownerId) {
-        super(plugin, 6, lang, title(lang), CONTENT_SLOTS);
+        super(plugin, 6, lang, initialTitle(plugin, lang, displayMode, ownerId), CONTENT_SLOTS);
+        // В своих уровнях и на модерации по умолчанию видны все режимы сразу.
+        this.modeFilter = defaultModeFilter(displayMode);
         this.displayMode = displayMode;
         this.viewer = viewer;
         this.ownerId = ownerId;
@@ -120,21 +309,8 @@ public class LevelsListMenu extends PaginatedMenu<ParkourBeat, GameSettings> {
     @Override
     @NonNull
     protected Collection<GameSettings> getAllItems() {
-        Predicate<GameSettings> removeIf = switch (this.displayMode) {
-            case MODERATION -> gs -> gs.getModerationStatus() != ModerationStatus.ON_MODERATION;
-            case UNRANKED -> gs -> !gs.isPublicVisible();
-            case RANKED -> gs -> !gs.isPublicVisible();
-            case SELF -> gs -> !gs.canEdit(this.ownerId);
-        };
-
-        List<GameSettings> settings = new ArrayList<>(this.plugin.get(LevelsManager.class).getAvailableLevelsSettings());
-        settings.removeIf(removeIf);
-        // Вкладка режима (3D / 2D / Копатель / Дуэль / 360). Мои уровни и модерация - все режимы.
-        if (this.displayMode == DisplayMode.RANKED || this.displayMode == DisplayMode.UNRANKED) {
-            ru.sortix.parkourbeat.twod.LevelMode wanted = this.modeFilter;
-            settings.removeIf(gs -> gs.getLevelMode() != wanted);
-        }
-        if (!this.difficultyFilter.isEmpty()) settings.removeIf(gs -> !this.difficultyFilter.contains(gs.getDifficulty()));
+        List<GameSettings> settings = filterLevels(this.plugin, this.displayMode, this.ownerId,
+            this.modeFilter, this.disabledDifficulties);
 
         settings.sort((a, b) -> {
             switch (this.sortMode) {
@@ -157,6 +333,16 @@ public class LevelsListMenu extends PaginatedMenu<ParkourBeat, GameSettings> {
                     if (diffDesc != 0) return diffDesc;
                     return Long.compare(b.getCreatedAtMills(), a.getCreatedAtMills());
                 case DATE_NEWEST:
+                    return Long.compare(b.getCreatedAtMills(), a.getCreatedAtMills());
+                case TOP_RATED:
+                    // Без оценок - в конец: 0 звёзд у неоценённого уровня не значит «плохой».
+                    boolean ratedA = !a.getStarRatings().isEmpty();
+                    boolean ratedB = !b.getStarRatings().isEmpty();
+                    if (ratedA != ratedB) return ratedA ? -1 : 1;
+                    int stars = Double.compare(b.getAverageStars(), a.getAverageStars());
+                    if (stars != 0) return stars;
+                    int votes = Integer.compare(b.getStarRatings().size(), a.getStarRatings().size());
+                    if (votes != 0) return votes;
                     return Long.compare(b.getCreatedAtMills(), a.getCreatedAtMills());
                 default:
                     return 0;
@@ -195,11 +381,8 @@ public class LevelsListMenu extends PaginatedMenu<ParkourBeat, GameSettings> {
             boolean hasExtraLines = false;
             if (gameSettings.isCustomTextures()) {
                 hasExtraLines = true;
-                lore.add(Lang.item(lang, "level.textures.custom"));
-                if (gameSettings.getTextureVersionRange() != null) {
-                    lore.add(Lang.item(lang, "level.textures.versions",
-                        "%versions%", gameSettings.getTextureVersionRange().getLabel()));
-                }
+                lore.add(PbText.item(ru.sortix.parkourbeat.ui.SmallCaps.convertTemplate(
+                    Lang.raw(lang, "level.textures.custom"))));
             }
 
             // Блок с кубом уже закончился пустой строкой - вторая подряд не нужна.
@@ -210,159 +393,274 @@ public class LevelsListMenu extends PaginatedMenu<ParkourBeat, GameSettings> {
                 lore.add(PbText.item("<i:lmb> &7" + this.t("Модерация", "Moderate", "Модерація")));
             } else {
                 lore.add(PbText.item("<i:lmb> &7" + this.t("Играть", "Play", "Грати")));
+                // Q работает в любом режиме (колёсико тоже, но только в творческом, поэтому не пишем его).
+                lore.add(PbText.item("<i:key_q> &7" + this.t("Наблюдать", "Spectate", "Спостерігати")));
                 lore.add(PbText.item("<i:rmb> &7" + this.t("Подробнее", "Details", "Детальніше")));
             }
             meta.lore(lore);
         });
     }
 
+    @NonNull
+    private ItemStack button(@NonNull String name, @NonNull List<String> lore, int c0, int c1, int hoverY, int hoverH) {
+        return this.button(name, lore, c0, c1, hoverY, hoverH, true);
+    }
+
+    /** @param hover рамка наведения; у выбранной (вдавленной) кнопки её нет */
+    @NonNull
+    private ItemStack button(@NonNull String name, @NonNull List<String> lore, int c0, int c1, int hoverY, int hoverH,
+                             boolean hover) {
+        ItemStack item = ItemUtils.modifyMeta(Icons.empty(), m -> {
+            m.displayName(PbText.item(name));
+            List<net.kyori.adventure.text.Component> lines = new ArrayList<>();
+            for (String line : lore) lines.add(PbText.item(line));
+            m.lore(lines);
+        });
+        return hover ? this.hoverOn(item, c0, c1, hoverY, hoverH) : item;
+    }
+
+    /**
+     * Рамка наведения - кольцо ровно по контуру кнопки. Кнопки стоят в слотах: по высоте
+     * это сами клетки предметов (16 px), верхний ряд - по клеткам и по ширине (между ними
+     * зазор 2 px), остальные - во всю ширину слотов.
+     */
+    @NonNull
+    private ItemStack hoverOn(@NonNull ItemStack item, int c0, int c1, int hoverY, int hoverH) {
+        if (hoverY == BARS_HOVER_Y) {
+            int x0 = 7 + 18 * c0;                  // кольцо по клеткам предметов: 8+18c .. 8+18*c1+15
+            int w = 18 * (c1 - c0) + 18;
+            return ru.sortix.parkourbeat.ui.Glyphs.withHoverAtX(item, x0, w, hoverY, hoverH);
+        }
+        return ru.sortix.parkourbeat.ui.Glyphs.withHoverAt(item, c0, c1, hoverY, hoverH);
+    }
+
+    @NonNull
+    private ItemStack named(@NonNull net.kyori.adventure.text.Component name,
+                            @NonNull List<net.kyori.adventure.text.Component> lore,
+                            int c0, int c1, int hoverY, int hoverH) {
+        ItemStack item = ItemUtils.modifyMeta(Icons.empty(), m -> {
+            m.displayName(name);
+            m.lore(lore);
+        });
+        return this.hoverOn(item, c0, c1, hoverY, hoverH);
+    }
+
+    private void setBar(boolean left, @NonNull ItemStack item, @NonNull java.util.function.Consumer<ClickEvent> action) {
+        int first = left ? BAR_LEFT_FIRST : BAR_RIGHT_FIRST;
+        for (int s = 0; s < 4; s++) this.setItem(first + s, item, action);
+    }
+
     @Override
     protected void onPageDisplayed() {
-        // Раскладка под фон menu_levels (РП):
-        //   [X] .. [3D][2D][КОП][ДУЭЛЬ][360] .. [кнопка]
-        //   витрина 9x3
-        //   [+] ....... [<][стр][>]
-        //   [сортировка x4][сложность x5]
-        this.setItem(0, ItemUtils.modifyMeta(Icons.cancel(),
-            m -> m.displayName(LangOptions.inventory_regularitems_close.getComponent(lang))), e -> e.getPlayer().closeInventory());
+        // Раскладка - см. CONTENT_SLOTS. Состояния кнопок нарисованы в заголовке.
+        this.refreshTitle();
 
-        int page = this.getCurrentPageNumber();
-        int pages = this.getMaxPageNumber();
-        this.setItem(4 * 9 + 3, ItemUtils.modifyMeta(Icons.Button.ARROW_LEFT.item(page > 1 ? Icons.ButtonState.NORMAL : Icons.ButtonState.DISABLED),
-                m -> m.displayName(PbText.item("<i:arrow_left> &f" + this.t("Назад", "Previous", "Назад")))),
-            page > 1 ? e -> {
+        this.setItem(CLOSE_SLOT, this.named(LangOptions.inventory_regularitems_close.getComponent(lang), List.of(),
+            0, 0, BARS_HOVER_Y, BARS_HOVER_H), e -> e.getPlayer().closeInventory());
+
+        this.updateBars();
+
+        int pages = Math.max(1, this.getMaxPageNumber());
+        int page = Math.max(1, Math.min(pages, this.getCurrentPageNumber()));
+        if (page > 1) {
+            this.setItem(PAGE_PREV_SLOT, this.button("<i:arrow_left> &f" + this.t("Назад", "Previous", "Назад"), List.of(),
+                PAGE_PREV_COLUMN, PAGE_PREV_COLUMN, PAGER_HOVER_Y, PAGER_HOVER_H), e -> {
                 ru.sortix.parkourbeat.ui.UiSounds.page(e.getPlayer());
                 this.showPage(page - 1);
-            } : null);
-        ItemStack pageItem = ItemUtils.modifyMeta(Icons.Button.PAGE.item(Icons.ButtonState.SELECTED), m -> {
+            });
+        } else {
+            this.setItem(PAGE_PREV_SLOT, ItemUtils.modifyMeta(Icons.empty(), m -> m.displayName(
+                PbText.item("&8" + this.t("Это первая страница", "This is the first page", "Це перша сторінка")))), null);
+        }
+        ItemStack pageItem = ItemUtils.modifyMeta(Icons.empty(), m -> {
             m.displayName(PbText.item("<i:book> &f" + this.t("Страница ", "Page ", "Сторінка ") + page + " / " + pages));
             m.lore(List.of(PbText.item("&7" + this.t("Уровней: ", "Levels: ", "Рівнів: ") + this.getTotalItemsCount())));
         });
-        pageItem.setAmount(Math.max(1, Math.min(64, page)));
-        this.setItem(4 * 9 + 4, pageItem, null);
-        this.setItem(4 * 9 + 5, ItemUtils.modifyMeta(Icons.Button.ARROW_RIGHT.item(page < pages ? Icons.ButtonState.NORMAL : Icons.ButtonState.DISABLED),
-                m -> m.displayName(PbText.item("<i:arrow_right> &f" + this.t("Дальше", "Next", "Далі")))),
-            page < pages ? e -> {
+        for (int s = 0; s < 3; s++) this.setItem(PAGE_FIRST_SLOT + s, pageItem, null);
+        if (page < pages) {
+            this.setItem(PAGE_NEXT_SLOT, this.button("<i:arrow_right> &f" + this.t("Дальше", "Next", "Далі"), List.of(),
+                PAGE_NEXT_COLUMN, PAGE_NEXT_COLUMN, PAGER_HOVER_Y, PAGER_HOVER_H), e -> {
                 ru.sortix.parkourbeat.ui.UiSounds.page(e.getPlayer());
                 this.showPage(page + 1);
-            } : null);
-
-        if (this.displayMode != DisplayMode.MODERATION) {
-            this.updateSortButton();
-            this.updateDifficultyFilter();
-        }
-        if (this.displayMode == DisplayMode.RANKED || this.displayMode == DisplayMode.UNRANKED) {
-            this.updateModeTabs();
-        }
-
-        if (this.displayMode == DisplayMode.RANKED || this.displayMode == DisplayMode.UNRANKED) {
-            this.setItem(8, ItemUtils.modifyMeta(Icons.Button.PENCIL.item(Icons.ButtonState.NORMAL), m -> m.displayName(
-                LangOptions.inventory_edit_session_levels_name.getComponent(lang)
-            )), e -> {
-                e.getPlayer().closeInventory();
-                e.getPlayer().performCommand("edit");
             });
-            this.setItem(4 * 9 + 8, ItemUtils.modifyMeta(Icons.Button.PLUS.item(Icons.ButtonState.NORMAL), m -> m.displayName(
-                LangOptions.inventory_levellist_displaymode_self_createlevel.getComponent(lang))),
-                e -> CreateLevelMenu.startCreating(plugin, viewer, lang));
-        } else if (this.displayMode == DisplayMode.MODERATION) {
-            this.setItem(8, ItemUtils.modifyMeta(Icons.Button.BOOK.item(Icons.ButtonState.NORMAL), m -> {
-                m.displayName(LangOptions.inventory_levellist_feedback_name.getComponent(lang));
-                m.lore(LangOptions.inventory_levellist_feedback_lore.getComponents(lang));
-            }), e -> new RatingFeedbackMenu(plugin, lang).open(e.getPlayer()));
+        } else {
+            this.setItem(PAGE_NEXT_SLOT, ItemUtils.modifyMeta(Icons.empty(), m -> m.displayName(
+                PbText.item("&8" + this.t("Это последняя страница", "This is the last page", "Це остання сторінка")))), null);
+        }
 
-            int resetRequests = this.plugin.get(
-                ru.sortix.parkourbeat.stats.StatResetRequestManager.class).getPendingCount();
-            this.setItem(4 * 9 + 8, ItemUtils.modifyMeta(Icons.Button.WARN.item(
-                resetRequests > 0 ? Icons.ButtonState.SELECTED : Icons.ButtonState.NORMAL), m -> {
-                    m.displayName(Lang.item(lang, resetRequests > 0
+        // Сортировки, фильтры и режимы - во всех режимах списка: их место нарисовано на фоне.
+        this.updateSortButton();
+        this.updateDifficultyFilter();
+        this.updateModeTabs();
+    }
+
+    /** Две тонкие полоски сверху: что на них, зависит от режима списка. */
+    private void updateBars() {
+        if (this.displayMode == DisplayMode.RANKED || this.displayMode == DisplayMode.UNRANKED || this.displayMode == DisplayMode.SELF) {
+            this.setBar(true, this.named(LangOptions.inventory_levellist_displaymode_self_createlevel.getComponent(lang),
+                    List.of(PbText.item("<i:lmb> &7" + this.t("Построить свой уровень", "Build your own level", "Побудувати свій рівень"))),
+                    1, 4, BARS_HOVER_Y, BARS_HOVER_H),
+                e -> CreateLevelMenu.startCreating(plugin, viewer, lang));
+        }
+        if (this.displayMode == DisplayMode.RANKED || this.displayMode == DisplayMode.UNRANKED) {
+            this.setBar(false, this.named(LangOptions.inventory_edit_session_levels_name.getComponent(lang),
+                    List.of(PbText.item("<i:lmb> &7" + this.t("Открыть свои уровни", "Open your levels", "Відкрити свої рівні"))),
+                    5, 8, BARS_HOVER_Y, BARS_HOVER_H),
+                e -> {
+                    e.getPlayer().closeInventory();
+                    e.getPlayer().performCommand("edit");
+                });
+        } else if (this.displayMode == DisplayMode.SELF) {
+            this.setBar(false, this.named(LangOptions.inventory_levellist_displaymode_self_backtoplay.getComponent(lang),
+                    List.of(PbText.item("<i:lmb> &7" + this.t("К общему списку", "Back to the list", "До загального списку"))),
+                    5, 8, BARS_HOVER_Y, BARS_HOVER_H),
+                e -> {
+                    e.getPlayer().closeInventory();
+                    e.getPlayer().performCommand("play");
+                });
+        } else if (this.displayMode == DisplayMode.MODERATION) {
+            this.setBar(true, this.named(LangOptions.inventory_levellist_feedback_name.getComponent(lang),
+                    LangOptions.inventory_levellist_feedback_lore.getComponents(lang),
+                    1, 4, BARS_HOVER_Y, BARS_HOVER_H),
+                e -> new RatingFeedbackMenu(plugin, lang).open(e.getPlayer()));
+            int resetRequests = this.pendingResets();
+            this.setBar(false, this.named(
+                    Lang.item(lang, resetRequests > 0
                             ? "inventory.levellist.statreset.name_pending"
                             : "inventory.levellist.statreset.name",
-                        "%count%", String.valueOf(resetRequests)));
-                    m.lore(Lang.lore(lang, resetRequests > 0
+                        "%count%", String.valueOf(resetRequests)),
+                    Lang.lore(lang, resetRequests > 0
                             ? "inventory.levellist.statreset.lore_pending"
                             : "inventory.levellist.statreset.lore",
-                        "%count%", String.valueOf(resetRequests)));
-                }),
+                        "%count%", String.valueOf(resetRequests)),
+                    5, 8, BARS_HOVER_Y, BARS_HOVER_H),
                 e -> new ru.sortix.parkourbeat.inventory.type.moderation.StatResetRequestsMenu(
                     plugin, lang, e.getPlayer()).open(e.getPlayer()));
-        } else if (this.displayMode == DisplayMode.SELF) {
-            this.setItem(8, ItemUtils.modifyMeta(Icons.Button.ARROW_LEFT.item(Icons.ButtonState.NORMAL), m -> m.displayName(
-                LangOptions.inventory_levellist_displaymode_self_backtoplay.getComponent(lang)
-            )), e -> {
-                e.getPlayer().closeInventory();
-                e.getPlayer().performCommand("play");
-            });
-            this.setItem(4 * 9 + 8, ItemUtils.modifyMeta(Icons.Button.PLUS.item(Icons.ButtonState.NORMAL),
-                m -> m.displayName(LangOptions.inventory_levellist_displaymode_self_createlevel.getComponent(lang))),
-                e -> CreateLevelMenu.startCreating(plugin, viewer, lang));
         }
     }
 
-    /** Вкладки режимов: 3D (по умолчанию), 2D, Копатель, Дуэль, 360. */
+    /**
+     * Вкладки режимов: 3D, 2D, Копатель, Дуэль, 360. Выбранная вдавлена (в заголовке).
+     * В общем списке одна вкладка выбрана всегда; в своих уровнях и на модерации
+     * повторный клик по выбранной снимает фильтр - снова видны все режимы.
+     */
     private void updateModeTabs() {
-        ru.sortix.parkourbeat.twod.LevelMode[] modes = {
-            ru.sortix.parkourbeat.twod.LevelMode.THREE_D, ru.sortix.parkourbeat.twod.LevelMode.TWO_D,
-            ru.sortix.parkourbeat.twod.LevelMode.DIGGER, ru.sortix.parkourbeat.twod.LevelMode.DUEL,
-            ru.sortix.parkourbeat.twod.LevelMode.THREE_SIXTY};
-        Icons.Button[] icons = {Icons.Button.MODE_3D, Icons.Button.MODE_2D, Icons.Button.MODE_DIGGER,
-            Icons.Button.MODE_DUEL, Icons.Button.MODE_360};
-        for (int i = 0; i < modes.length; i++) {
-            ru.sortix.parkourbeat.twod.LevelMode mode = modes[i];
+        boolean canClear = !hasModeTabsSelectedByDefault(this.displayMode);
+        for (int i = 0; i < MODES.length; i++) {
+            ru.sortix.parkourbeat.twod.LevelMode mode = MODES[i];
             boolean on = mode == this.modeFilter;
-            this.setItem(2 + i, ItemUtils.modifyMeta(icons[i].item(on ? Icons.ButtonState.SELECTED : Icons.ButtonState.NORMAL), m -> {
-                m.displayName(PbText.item((on ? "<i:check> " : "") + "&f" + mode.getDisplayName().replaceAll("(?i)[&\u00A7][0-9a-fk-or]", "")));
-                m.lore(List.of(PbText.item(on
-                    ? "&a" + this.t("Показываются", "Shown", "Показуються")
-                    : "<i:lmb> &7" + this.t("Показать эти уровни", "Show these levels", "Показати ці рівні"))));
-            }), on ? null : e -> {
-                this.modeFilter = mode;
-                this.click(e.getPlayer());
-                this.updateAllItems();
-            });
+            String name = (on ? "<i:check> " : "") + "&f" + mode.getDisplayName().replaceAll("(?i)[&\u00A7][0-9a-fk-or]", "");
+            String hint = on
+                ? (canClear ? "<i:lmb> &7" + this.t("Показать все режимы", "Show all modes", "Показати всі режими")
+                            : "&a" + this.t("Показываются", "Shown", "Показуються"))
+                : "<i:lmb> &7" + this.t("Показать эти уровни", "Show these levels", "Показати ці рівні");
+            int column = MODES_COLUMN + i;
+            this.setItem(MODES_FIRST_SLOT + i, this.button(name, List.of(hint), column, column, MODES_HOVER_Y, MODES_HOVER_H, !on),
+                on && !canClear ? null : e -> {
+                    this.modeFilter = on ? null : mode;
+                    this.click(e.getPlayer());
+                    this.updateAllItems();
+                });
         }
     }
 
-    /** Фильтр сложностей: нажатие включает/выключает; ничего не выбрано - видны все. */
+    /**
+     * Клавиши сложностей (нижняя панель). По умолчанию включены все. Клик по клавише
+     * выключает сложность: клавиша вдавливается (рисуется в заголовке окна), а кубик на
+     * ней становится маленьким и тусклым. Повторный клик включает обратно.
+     */
     private void updateDifficultyFilter() {
         for (int i = 0; i < FILTER_DIFFICULTIES.length; i++) {
             LevelDifficulty diff = FILTER_DIFFICULTIES[i];
-            boolean on = this.difficultyFilter.contains(diff);
-            this.setItem(5 * 9 + 4 + i, ItemUtils.modifyMeta(Icons.Button.difficulty(diff).item(
-                on ? Icons.ButtonState.SELECTED : Icons.ButtonState.NORMAL), m -> {
+            boolean on = !this.disabledDifficulties.contains(diff);
+            ItemStack icon = on ? Icons.difficultyKey(diff) : Icons.difficultyOff(diff);
+            this.setItem(KEYS_FIRST_SLOT + i, ItemUtils.modifyMeta(icon, m -> {
                 m.displayName(ru.sortix.parkourbeat.ui.Glyphs.glyph(ru.sortix.parkourbeat.ui.Glyphs.banner(diff, lang)));
-                m.lore(List.of(PbText.item(on
-                    ? "<i:check> &a" + this.t("Показываются", "Shown", "Показуються")
-                    : "<i:lmb> &7" + this.t("Показать только их", "Show only these", "Показати лише їх"))));
+                m.lore(List.of(
+                    PbText.item(on
+                        ? "<i:check> &a" + this.t("Показываются", "Shown", "Показуються")
+                        : "<i:cross> &c" + this.t("Скрыты", "Hidden", "Приховані")),
+                    PbText.item("<i:lmb> &7" + (on
+                        ? this.t("Скрыть", "Hide", "Приховати")
+                        : this.t("Показать", "Show", "Показати")))));
             }), e -> {
-                if (!this.difficultyFilter.remove(diff)) this.difficultyFilter.add(diff);
+                if (!this.disabledDifficulties.remove(diff)) this.disabledDifficulties.add(diff);
                 this.click(e.getPlayer());
                 this.updateAllItems();
             });
         }
+
+        // Широкая кнопка порядка под клавишами: от лёгких / от сложных. Действует на
+        // вкладку «Все»; если открыта другая вкладка - переключает на «Все».
+        String hint = this.t("Порядок во вкладке «Все»", "Order in the «All» tab", "Порядок у вкладці «Усі»");
+        String current = this.hardFirst
+            ? this.t("Сначала сложные", "Hardest first", "Спочатку складні")
+            : this.t("Сначала лёгкие", "Easiest first", "Спочатку легкі");
+        for (int s = 0; s < 5; s++) {
+            ItemStack part = ru.sortix.parkourbeat.ui.Glyphs.withHoverAt(ItemUtils.modifyMeta(Icons.empty(), m -> {
+                m.displayName(PbText.item("&f" + current));
+                m.lore(List.of(
+                    PbText.item("&7" + hint),
+                    PbText.item("<i:lmb> &7" + this.t("Поменять", "Switch", "Змінити"))));
+            }), 2, 6, ORDER_HOVER_Y, ORDER_HOVER_H);
+            this.setItem(ORDER_FIRST_SLOT + s, part, e -> {
+                this.hardFirst = !this.hardFirst;
+                this.sortMode = this.allMode();
+                this.click(e.getPlayer());
+                this.updateAllItems();
+            });
+        }
+    }
+
+    /** Сортировка вкладки «Все»: по сложности, направление - кнопкой порядка. */
+    @NonNull
+    private SortMode allMode() {
+        return this.hardFirst ? SortMode.DIFFICULTY_DESC : SortMode.DIFFICULTY_ASC;
     }
 
     private void click(@NonNull Player player) {
         ru.sortix.parkourbeat.ui.UiSounds.click(player);
     }
 
+    /**
+     * Вкладки сортировки: «Лучшие», «Все», «Новые», каждая шириной в три слота.
+     * <p>
+     * Сами вкладки нарисованы на фоне, а выбранная - вдавленной поверх него в заголовке
+     * окна (см. {@link #title}). Предметы здесь прозрачные: это только «кликабельная»
+     * часть и подсказка, а рамка наведения обводит всю вкладку целиком.
+     */
     private void updateSortButton() {
-        // Четыре вкладки вместо одного переключателя по кругу: видно все варианты сразу.
-        SortMode[] modes = SortMode.values();
-        Icons.Button[] icons = {Icons.Button.SORT_ASC, Icons.Button.SORT_DESC, Icons.Button.SORT_POPULAR, Icons.Button.SORT_NEW};
-        for (int i = 0; i < modes.length && i < icons.length; i++) {
-            SortMode mode = modes[i];
-            boolean on = mode == this.sortMode;
-            this.setItem(5 * 9 + i, ItemUtils.modifyMeta(icons[i].item(on ? Icons.ButtonState.SELECTED : Icons.ButtonState.NORMAL), m -> {
-                m.displayName(PbText.item((on ? "<i:check> " : "") + "&f" + mode.getDisplayName(this.lang)));
-                m.lore(List.of(PbText.item(on
-                    ? "&a" + this.t("Выбрано", "Selected", "Обрано")
-                    : "<i:lmb> &7" + this.t("Сортировать так", "Sort this way", "Сортувати так"))));
-            }), on ? null : e -> {
-                this.sortMode = mode;
-                this.click(e.getPlayer());
-                this.updateAllItems();
-            });
+        String[] names = {
+            this.t("Лучшие", "Best", "Найкращі"),
+            this.t("Все", "All", "Усі"),
+            this.t("Новые", "New", "Нові")};
+        String[] hints = {
+            this.t("С самой высокой оценкой игроков", "Highest rated by players", "З найвищою оцінкою гравців"),
+            this.t("Все уровни по сложности", "All levels by difficulty", "Усі рівні за складністю"),
+            this.t("Самые свежие уровни", "The most recent levels", "Найсвіжіші рівні")};
+        int selected = tabOf(this.sortMode);
+        for (int i = 0; i < 3; i++) {
+            int tab = i;
+            boolean on = tab == selected;
+            String name = names[i];
+            String hint = hints[i];
+            for (int s = 0; s < 3; s++) {
+                // У выбранной вкладки рамки наведения нет: она вдавлена и не нажимается.
+                ItemStack part = this.button((on ? "<i:check> " : "") + "&f" + name, List.of(
+                        "&7" + hint,
+                        on ? "&a" + this.t("Выбрано", "Selected", "Обрано")
+                            : "<i:lmb> &7" + this.t("Открыть", "Open", "Відкрити")),
+                    tab * 3, tab * 3 + 2, TABS_HOVER_Y, TABS_HOVER_H, !on);
+                this.setItem(TABS_FIRST_SLOT + tab * 3 + s, part, on ? null : e -> {
+                    this.sortMode = switch (tab) {
+                        case TAB_BEST -> SortMode.TOP_RATED;
+                        case TAB_NEW -> SortMode.DATE_NEWEST;
+                        default -> this.allMode();
+                    };
+                    this.click(e.getPlayer());
+                        this.updateAllItems();
+                });
+            }
         }
     }
 
@@ -423,16 +721,28 @@ public class LevelsListMenu extends PaginatedMenu<ParkourBeat, GameSettings> {
     }
 
     @Override
+    protected boolean dropKeyActsAsMiddleClick() {
+        return true;
+    }
+
+    @Override
     protected void onClick(@NonNull ClickEvent event, @NonNull GameSettings settings) {
         Player player = event.getPlayer();
         if (this.displayMode == DisplayMode.RANKED || this.displayMode == DisplayMode.UNRANKED) {
-            // Как у HollowCube: ЛКМ - сразу играть, ПКМ (и Shift) - подробнее.
-            if (event.isLeft() && !event.isShift()) {
+
+            if (event.isMiddle()) {
+                // Колесико мыши - Наблюдать
+                player.closeInventory();
+                startSpectating(plugin, player, settings);
+            } else if (event.isLeft() && !event.isShift()) {
+                // ЛКМ (без шифта) - Играть
                 player.closeInventory();
                 startPlaying(plugin, player, settings);
             } else {
+                // ПКМ или Shift+Клик - Подробнее
                 new LevelDetailsMenu(plugin, lang, settings, player, this.displayMode).open(player);
             }
+
         } else if (this.displayMode == DisplayMode.MODERATION) {
             new ModeratorConfirmationMenu(plugin, lang, settings, player).open(player);
         } else {

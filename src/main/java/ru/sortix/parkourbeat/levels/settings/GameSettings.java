@@ -51,6 +51,9 @@ public class GameSettings {
     private boolean hideBossBar = false;
     @Setter
     private double borderPushStrength = 0.0D;
+    /** Размер игроков на уровне (атрибут scale): для всех - в игре, в тесте и в редакторе. */
+    @Setter
+    private double playerScale = 1.0D;
 
     @Setter
     private @NonNull LevelDifficulty difficulty = LevelDifficulty.N_A;
@@ -363,7 +366,7 @@ public class GameSettings {
     public void applyModeDefaults() {
         this.sprintDamage = this.defaultSprintDamage();
         if (this.levelMode.isDuel()) {
-            this.chunkWidth = MAX_CHUNK_WIDTH;
+            this.chunkWidth = DUEL_CHUNK_WIDTH;
         }
         if (this.levelMode.isDigger()) {
             // Карта размечена одним таймкодом от старта, поэтому трек обязан играть
@@ -386,7 +389,20 @@ public class GameSettings {
     private int chunkWidth = 1;
 
     public static final int MIN_CHUNK_WIDTH = 1;
-    public static final int MAX_CHUNK_WIDTH = 4;
+    public static final int MAX_CHUNK_WIDTH = 8;
+    /** Самый широкий уровень: строится без шаблона, только обычный 3D. */
+    public static final int HUGE_CHUNK_WIDTH = 8;
+    private static final int DUEL_CHUNK_WIDTH = 4;
+
+    /**
+     * Где начинается площадка по ширине (блок Z, ровно по чанку). null - по старым
+     * правилам: от полосы из конфига (см. {@code Level.widen}).
+     * <p>
+     * Нужна, чтобы уровень расширялся В ОБЕ СТОРОНЫ: старая постройка остаётся
+     * посередине новой площадки, а не прижимается к краю.
+     */
+    @Setter
+    private @Nullable Integer areaMinZ = null;
 
     /**
      * @return ширина уровня в блоках по поперечной оси
@@ -409,7 +425,7 @@ public class GameSettings {
     public void setChunkWidth(int chunkWidth) {
         // Дуэльной карте нужны две полосы, узкой она не бывает.
         if (this.levelMode.isDuel()) {
-            this.chunkWidth = MAX_CHUNK_WIDTH;
+            this.chunkWidth = DUEL_CHUNK_WIDTH;
             return;
         }
         this.chunkWidth = Math.max(MIN_CHUNK_WIDTH, Math.min(MAX_CHUNK_WIDTH, chunkWidth));
@@ -450,6 +466,17 @@ public class GameSettings {
 
     public int getLyricsStyle() {
         return this.lyricsStyle;
+    }
+
+    /** Свой цвет текста субтитров (0xRRGGBB) или -1 - цвет стиля. */
+    private int lyricsColor = -1;
+
+    public int getLyricsColor() {
+        return this.lyricsColor;
+    }
+
+    public void setLyricsColor(int color) {
+        this.lyricsColor = color < 0 ? -1 : color & 0xFFFFFF;
     }
 
     public void setLyricsStyle(int style) {

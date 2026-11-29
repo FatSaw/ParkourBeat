@@ -305,6 +305,12 @@ public class LevelShifter {
         }
         worldSettings.setGlowingBarriers(barriers);
 
+        // Декор хранит свои координаты и едет вместе с уровнем.
+        for (ru.sortix.parkourbeat.decor.DecorObject object : worldSettings.getDecor()) {
+            object.z += deltaZ;
+            object.touch();
+        }
+
         LightShowSettings lightShow = worldSettings.getLightShow();
 
         for (Checkpoint checkpoint : lightShow.getCheckpoints()) {

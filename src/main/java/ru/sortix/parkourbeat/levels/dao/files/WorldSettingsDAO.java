@@ -49,6 +49,13 @@ public class WorldSettingsDAO {
         section.set("glowing_barriers", serializedBarriers);
         section.set("particle_view_distance", worldSettings.getParticleViewDistance());
         section.set("glow_view_distance", worldSettings.getGlowViewDistance());
+        List<String> lightZones = new ArrayList<>();
+        for (ru.sortix.parkourbeat.light.LightZone zone : worldSettings.getLightZones()) lightZones.add(zone.serialize());
+        section.set("light_zones", lightZones.isEmpty() ? null : lightZones);
+
+        List<java.util.Map<String, Object>> decor = new ArrayList<>();
+        for (ru.sortix.parkourbeat.decor.DecorObject object : worldSettings.getDecor()) decor.add(object.serialize());
+        section.set("decor", decor.isEmpty() ? null : decor);
     }
 
     @NonNull
@@ -87,6 +94,15 @@ public class WorldSettingsDAO {
             "particle_view_distance", WorldSettings.DEFAULT_PARTICLE_VIEW_DISTANCE));
         result.setGlowViewDistance(section.getDouble(
             "glow_view_distance", WorldSettings.DEFAULT_GLOW_VIEW_DISTANCE));
+
+        for (java.util.Map<?, ?> map : section.getMapList("decor")) {
+            ru.sortix.parkourbeat.decor.DecorObject object = ru.sortix.parkourbeat.decor.DecorObject.deserialize(map);
+            if (object != null) result.getDecor().add(object);
+        }
+        for (String serialized : section.getStringList("light_zones")) {
+            ru.sortix.parkourbeat.light.LightZone zone = ru.sortix.parkourbeat.light.LightZone.deserialize(serialized);
+            if (zone != null) result.getLightZones().add(zone);
+        }
 
         return result;
     }

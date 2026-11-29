@@ -22,22 +22,25 @@ import java.util.function.Supplier;
 /**
  * Переход при заходе на уровень.
  * <p>
- * В титл кладётся один огромный символ из РП (512x256 пикселей шрифта, в титле это
- * ещё x4), который перекрывает весь экран. Кадры меняются каждый тик:
+ * В титл кладётся один огромный сплошной символ из РП, он закрывает весь экран.
+ * Плавность даёт сам клиент: появление и угасание титла.
  * <pre>
- *   закрытие (кубики волной) -> экран закрыт, в это время телепорт -> открытие
+ *   плавное затемнение -> темно, в это время телепорт -> плавное проявление
  * </pre>
- * Поверх, в сабтайтле, - куб сложности, её плашка и название уровня. Сабтайтл
- * рисуется после титла, поэтому он виден над закрытым экраном.
- * <p>
- * У каждой сложности свой рисунок волны, у N/A - серое рассыпание.
+ * Поверх, в сабтайтле, - куб сложности, её плашка и название уровня. Без звука.
  */
 public final class LevelTransition {
     private LevelTransition() {
     }
 
-    /** Минимум, сколько экран держится закрытым: успеть прочитать сабтайтл. */
-    private static final int HOLD_MIN_TICKS = 12;
+    /** Сплошной тёмный кадр во весь экран (РП: font/pb/transition_solid.png). */
+    private static final char SOLID = '\ue3c0';
+    /** Затемнение и проявление: плавно, на клиенте, без кадров. */
+    private static final int FADE_IN_TICKS = 10;
+    private static final int FADE_OUT_TICKS = 16;
+
+    /** Минимум, сколько экран держится закрытым: секунда, чтобы успеть прочитать сабтайтл. */
+    private static final int HOLD_MIN_TICKS = 20;
     /** Страховка: если уровень грузится бесконечно, открываем экран всё равно. */
     private static final int HOLD_MAX_TICKS = 200;
     /** После телепорта ещё пара тиков, чтобы клиент успел дорисовать чанки. */
@@ -95,11 +98,9 @@ public final class LevelTransition {
             return;
         }
 
-        Glyphs.Transition style = Glyphs.Transition.of(difficulty);
-
         BukkitRunnable task = new BukkitRunnable() {
-            private int phase = 0; // 0 - закрытие, 1 - закрыто, 2 - открытие
-            private int frame = 0;
+            private int phase = 0; // 0 - затемнение, 1 - темно (телепорт), 2 - проявление
+            private int ticks = 0;
             private int hold = 0;
             private int settle = -1;
             private CompletableFuture<?> future;
@@ -112,12 +113,10 @@ public final class LevelTransition {
                 }
 
                 if (this.phase == 0) {
-                    show(player, style.in(this.frame), Component.empty(), 3, 0);
-                    if (this.frame == 0) {
-                        UiSounds.play(player, UiSounds.Kind.TRANSITION_IN, 0.6F);
-                    }
-                    this.frame++;
-                    if (this.frame >= style.inFrames) {
+                    // Плавно темнеет: прозрачность титла растёт на клиенте сама, без кадров.
+                    if (this.ticks == 0) show(player, subtitle, FADE_IN_TICKS, HOLD_MAX_TICKS + FADE_IN_TICKS, 0);
+                    this.ticks++;
+                    if (this.ticks >= FADE_IN_TICKS) {
                         this.phase = 1;
                         this.startAction();
                     }
@@ -125,27 +124,22 @@ public final class LevelTransition {
                 }
 
                 if (this.phase == 1) {
-                    if (this.hold % 4 == 0) show(player, style.full(), subtitle, 10, 0);
+                    // Тот же титл без появления: держит экран тёмным, если что-то его сменило.
+                    if (this.hold % 10 == 0) show(player, subtitle, 0, 40, 0);
                     this.hold++;
                     if (this.settle < 0 && (this.future == null || this.future.isDone())) this.settle = 0;
                     if (this.settle >= 0) this.settle++;
                     boolean ready = this.settle >= SETTLE_TICKS && this.hold >= HOLD_MIN_TICKS;
                     if (ready || this.hold >= HOLD_MAX_TICKS) {
                         this.phase = 2;
-                        this.frame = 0;
-                        UiSounds.play(player, UiSounds.Kind.TRANSITION_OUT, 0.6F);
+                        this.ticks = 0;
+                        // Плавно светлеет: титл гаснет на клиенте сам.
+                        show(player, subtitle, 0, 0, FADE_OUT_TICKS);
                     }
                     return;
                 }
 
-                if (this.frame < style.outFrames) {
-                    boolean last = this.frame == style.outFrames - 1;
-                    show(player, style.out(this.frame), this.frame < 2 ? subtitle : Component.empty(),
-                        last ? 1 : 3, last ? 3 : 0);
-                    this.frame++;
-                } else {
-                    this.finish();
-                }
+                if (++this.ticks >= FADE_OUT_TICKS) this.finish();
             }
 
             private void startAction() {
@@ -171,12 +165,14 @@ public final class LevelTransition {
         task.runTaskTimer(plugin, 0L, 1L);
     }
 
-    private static void show(@NonNull Player player, char frame, @NonNull Component subtitle,
-                             int stayTicks, int fadeOutTicks) {
+    /** Экран целиком закрыт сплошным тёмным символом из РП; поверх - сабтайтл. */
+    private static void show(@NonNull Player player, @NonNull Component subtitle,
+                             int fadeInTicks, int stayTicks, int fadeOutTicks) {
         player.showTitle(Title.title(
-            Glyphs.glyph(frame),
+            Glyphs.glyph(SOLID),
             subtitle,
-            Title.Times.of(Duration.ZERO, Duration.ofMillis(stayTicks * 50L), Duration.ofMillis(fadeOutTicks * 50L))
+            Title.Times.of(Duration.ofMillis(fadeInTicks * 50L), Duration.ofMillis(stayTicks * 50L),
+                Duration.ofMillis(fadeOutTicks * 50L))
         ));
     }
 }

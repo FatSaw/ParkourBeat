@@ -93,6 +93,36 @@ public class LightShowCueMenu extends ParkourBeatInventory implements EditLevelM
             }),
             this::switchSharpness);
 
+        ru.sortix.parkourbeat.fog.SkyLook look = this.cue.getLook();
+        this.setItem(3, 5, ItemUtils.create(look == null ? Material.LIGHT_BLUE_DYE : Material.FIREWORK_STAR, meta -> {
+            meta.displayName(ru.sortix.parkourbeat.utils.text.PbText.item("<i:eye> &f"
+                + ru.sortix.parkourbeat.decor.Tr.t(lang, "Свои цвета неба", "Custom sky colors", "Свої кольори неба")));
+            java.util.List<net.kyori.adventure.text.Component> lore = new java.util.ArrayList<>();
+            lore.add(ru.sortix.parkourbeat.utils.text.PbText.item("&7" + ru.sortix.parkourbeat.decor.Tr.t(lang,
+                "цвет неба, заката и солнце: плавно вместе со вставкой", "sky, sunset and sun: smoothly with the cue", "колір неба, заходу й сонце: плавно разом із вставкою")));
+            lore.add(ru.sortix.parkourbeat.utils.text.PbText.item(look == null
+                ? "&8" + ru.sortix.parkourbeat.decor.Tr.t(lang, "как раньше", "as before", "як раніше")
+                : "&a" + ru.sortix.parkourbeat.decor.Tr.t(lang, "свои", "custom", "свої")));
+            lore.add(net.kyori.adventure.text.Component.empty());
+            lore.add(ru.sortix.parkourbeat.utils.text.PbText.item("<i:lmb> &7" + ru.sortix.parkourbeat.decor.Tr.t(lang, "настроить", "edit", "налаштувати")));
+            lore.add(ru.sortix.parkourbeat.utils.text.PbText.item("<i:rmb> &7" + ru.sortix.parkourbeat.decor.Tr.t(lang, "как раньше", "as before", "як раніше")));
+            meta.lore(lore);
+        }), event -> {
+            if (!event.isLeft()) {
+                this.cue.setLook(null);
+                this.getLightShow().bumpRevision();
+                this.refreshEditors();
+                return;
+            }
+            new SkyLookMenu(this.plugin, this.lang, this.activity,
+                () -> this.cue.getLook() != null ? this.cue.getLook() : this.getLightShow().getSkyLookBefore(this.cue),
+                value -> {
+                    this.cue.setLook(value);
+                    this.getLightShow().bumpRevision();
+                },
+                player -> new LightShowCueMenu(this.plugin, this.lang, this.activity, this.cue).open(player), true).open(event.getPlayer());
+        });
+
         this.setItem(
             4,
             3,

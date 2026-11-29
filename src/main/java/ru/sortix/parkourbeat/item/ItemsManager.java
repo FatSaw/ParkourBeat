@@ -34,7 +34,7 @@ public class ItemsManager implements PluginManager, Listener {
     public ItemsManager(@NonNull ParkourBeat plugin) {
         this.logger = plugin.getLogger();
         for(String locale : LangOptions.locales) {
-            this.registerItems(locale, new TestGameItem(plugin, locale, 0), new EditorMenuItem(plugin, locale, 1), new EditTrackPointsItem(plugin, locale, 2), new ru.sortix.parkourbeat.item.editor.type.CreateMarkerItem(plugin, locale, 4));
+            this.registerItems(locale, new TestGameItem(plugin, locale, 0), new EditorMenuItem(plugin, locale, 1), new EditTrackPointsItem(plugin, locale, 2), new ru.sortix.parkourbeat.item.editor.type.CreateMarkerItem(plugin, locale, ru.sortix.parkourbeat.item.editor.type.CreateMarkerItem.SLOT), new ru.sortix.parkourbeat.item.editor.type.NoClipItem(plugin, locale, ru.sortix.parkourbeat.item.editor.type.NoClipItem.SLOT));
         }
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
     }
@@ -80,6 +80,31 @@ public class ItemsManager implements PluginManager, Listener {
         player.getInventory().setItem(editorItem.slot, editorItem.itemStack.clone());
     }
 
+    /**
+     * Предметы класса на языке игрока: слот -> копия предмета. Инвентарь не трогается.
+     */
+    @NonNull
+    public Map<Integer, ItemStack> getItems(@NonNull Player player, @NonNull Class<? extends UsableItem> itemsClass) {
+        Map<Integer, ItemStack> result = new java.util.TreeMap<>();
+        String lang = LangOptions.replaceLocale(PlayerLang.of(player));
+        Map<ItemStack, UsableItem> allItems = this.allItems.get(lang);
+        if (allItems == null) allItems = this.allItems.get("");
+        if (allItems == null) return result;
+        for (UsableItem item : allItems.values()) {
+            if (itemsClass.isInstance(item)) result.put(item.slot, item.itemStack.clone());
+        }
+        return result;
+    }
+
+    /**
+     * Тот же ли это инструмент. Сравнение по ItemMeta, как у самого менеджера: цвет в NBT
+     * (наконечник палочки, светофор теста, включённый ноклип) при этом не учитывается.
+     */
+    public static boolean isSameTool(@Nullable ItemStack a, @Nullable ItemStack b) {
+        if (a == null || b == null || a.getType() != b.getType()) return false;
+        return org.bukkit.Bukkit.getItemFactory().equals(a.getItemMeta(), b.getItemMeta());
+    }
+
     public void putAllItems(@NonNull Player player, @NonNull Class<? extends UsableItem> itemsClass) {
         PlayerInventory inventory = player.getInventory();
         String lang = LangOptions.replaceLocale(PlayerLang.of(player));
@@ -97,6 +122,7 @@ public class ItemsManager implements PluginManager, Listener {
     @EventHandler
     private void on(@NonNull PlayerInteractEvent event) {
         if (event.getAction() == Action.PHYSICAL) return;
+        if (ru.sortix.parkourbeat.fog.SkyAim.isAiming(event.getPlayer())) return;
         if (InventoryUtils.isInventoryOpen(event.getPlayer())) return;
         if (event.getItem() == null) return;
         //Items not work if localisation changed during edit

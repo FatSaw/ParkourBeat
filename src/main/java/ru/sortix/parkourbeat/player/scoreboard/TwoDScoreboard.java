@@ -85,6 +85,7 @@ public class TwoDScoreboard implements ParkourBeatScoreboard {
 
         List<Component> lines = new ArrayList<>();
         lines.add(LangOptions.scoreboard_separator.getComponent(lang));
+        lines.add(BasicScoreboard.header(lang, "Забег", "Run", "Забіг"));
 
         if (!hideProgress) {
             lines.add(LangOptions.scoreboard_play_progress.getComponent(lang,
@@ -108,15 +109,16 @@ public class TwoDScoreboard implements ParkourBeatScoreboard {
             new Placeholders("%attempt%", String.valueOf(attempt))));
 
         lines.add(LangOptions.scoreboard_separator.getComponent(lang));
+        lines.add(BasicScoreboard.header(lang, "Уровень", "Level", "Рівень"));
 
         lines.add(LangOptions.scoreboard_play_map.getComponent(lang,
             new Placeholders("%map%", mapName)));
 
         lines.add(LangOptions.scoreboard_play_ping.getComponent(lang,
-            new Placeholders("%ping%", ru.sortix.parkourbeat.stats.StatsFormat.ping(ping))));
+            new Placeholders("%ping%", BasicScoreboard.pingValue(ping))));
 
         lines.add(LangOptions.scoreboard_play_tps.getComponent(lang,
-            new Placeholders("%tps%", String.valueOf(tps))));
+            new Placeholders("%tps%", BasicScoreboard.tpsValue(tps))));
 
         lines.add(LangOptions.scoreboard_separator.getComponent(lang));
 

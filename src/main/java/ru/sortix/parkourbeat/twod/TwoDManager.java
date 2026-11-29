@@ -135,6 +135,7 @@ public class TwoDManager implements PluginManager, Listener {
         if (this.starting.contains(player.getUniqueId())) return true;
         this.stopGame(player, false);
         TwoDCoins.refresh(this.plugin, level, true);
+        ru.sortix.parkourbeat.ui.HudClear.clear(player);
 
         this.starting.add(player.getUniqueId());
 
@@ -217,13 +218,21 @@ public class TwoDManager implements PluginManager, Listener {
         Player player = activity.getPlayer();
         if (this.isPlaying(player)) {
             this.stopGame(player, true);
+            ru.sortix.parkourbeat.activity.type.EditActivity.markTestItem(player, false);
             return;
         }
 
         // Никаких сообщений на входе в тест: игрок и так видит, что уровень поехал.
         if (!this.startGame(player, activity.getLevel(), true)) {
             player.sendMessage(PbText.of(Lang.raw(PlayerLang.of(player), "auto.two_d_manager.toggle_editor_test.1")));
+            return;
         }
+        // светофор в хотбаре загорается красным, когда тест реально пошёл
+        this.plugin.getServer().getScheduler().runTaskLater(this.plugin, () -> {
+            if (player.isOnline() && this.isPlaying(player)) {
+                ru.sortix.parkourbeat.activity.type.EditActivity.markTestItem(player, true);
+            }
+        }, 10L);
     }
 
     // ==================== АВТОСТАРТ С БЛОКА ====================

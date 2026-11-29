@@ -39,6 +39,7 @@ public class GameSettingsDAO {
         config.set("slice_durations_millis", new ArrayList<>(gameSettings.getSliceDurationsMillis()));
         config.set("custom_textures", gameSettings.isCustomTextures());
         config.set("chunk_width", gameSettings.getChunkWidth());
+        config.set("area_min_z", gameSettings.getAreaMinZ());
         config.set("level_mode", gameSettings.getLevelMode().name());
         config.set("sky_mode", gameSettings.getSkyMode() == null
             ? null : gameSettings.getSkyMode().name());
@@ -61,6 +62,7 @@ public class GameSettingsDAO {
         config.set("boss_bar_color", gameSettings.getBossBarColor().name());
         config.set("hide_boss_bar", gameSettings.isHideBossBar());
         config.set("border_push_strength", gameSettings.getBorderPushStrength());
+        config.set("player_scale", Math.abs(gameSettings.getPlayerScale() - 1.0D) < 1.0E-6 ? null : gameSettings.getPlayerScale());
 
         List<String> coEditors = new ArrayList<>();
         for (Map.Entry<UUID, String> entry : gameSettings.getCoEditors().entrySet()) {
@@ -86,6 +88,8 @@ public class GameSettingsDAO {
         config.set("star_ratings", starsList);
         config.set("lyrics.style", gameSettings.getLyricsStyle());
         config.set("lyrics.reveal", gameSettings.getLyricsReveal());
+        config.set("lyrics.color", gameSettings.getLyricsColor() < 0 ? null
+            : String.format(java.util.Locale.ROOT, "#%06X", gameSettings.getLyricsColor()));
         config.set("lyrics.cues", gameSettings.getLyricsCues());
     }
 
@@ -137,6 +141,7 @@ public class GameSettingsDAO {
         gameSettings.setLevelMode(ru.sortix.parkourbeat.twod.LevelMode.byName(
             config.getString("level_mode"), ru.sortix.parkourbeat.twod.LevelMode.THREE_D));
         gameSettings.setChunkWidth(config.getInt("chunk_width", 1));
+        if (config.isInt("area_min_z")) gameSettings.setAreaMinZ(config.getInt("area_min_z"));
 
         // Ключа нет - значит выбора не было: у уровня остаётся то небо, которое у него
         // получилось само. Подставлять сюда FULL нельзя: это молча поменяло бы вид всех
@@ -175,6 +180,7 @@ public class GameSettingsDAO {
         gameSettings.setBossBarColor(LevelBossBarColor.byName(config.getString("boss_bar_color"), LevelBossBarColor.DEFAULT));
         gameSettings.setHideBossBar(config.getBoolean("hide_boss_bar", false));
         gameSettings.setBorderPushStrength(config.getDouble("border_push_strength", 0.0D));
+        gameSettings.setPlayerScale(config.getDouble("player_scale", 1.0D));
 
         for (String rawCoEditor : config.getStringList("co_editors")) {
             if (rawCoEditor == null) continue;
@@ -200,6 +206,13 @@ public class GameSettingsDAO {
         }
         gameSettings.setLyricsStyle(config.getInt("lyrics.style", 0));
         gameSettings.setLyricsReveal(config.getInt("lyrics.reveal", 2));
+        try {
+            String lyricsColor = config.getString("lyrics.color", null);
+            gameSettings.setLyricsColor(lyricsColor == null || lyricsColor.isBlank() ? -1
+                : Integer.parseInt(lyricsColor.trim().replace("#", ""), 16));
+        } catch (NumberFormatException e) {
+            gameSettings.setLyricsColor(-1);
+        }
         gameSettings.setLyricsCues(new ArrayList<>(config.getStringList("lyrics.cues")));
         for (String starStr : config.getStringList("star_ratings")) {
             if (starStr == null) continue;

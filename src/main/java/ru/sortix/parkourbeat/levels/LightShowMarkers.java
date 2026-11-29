@@ -63,6 +63,14 @@ public class LightShowMarkers {
             drawLine(viewer, level, zone.getStartMillis(), BIOME_COLOR, true);
             drawLine(viewer, level, zone.getEndMillis(), BIOME_COLOR, false);
         }
+        for (ru.sortix.parkourbeat.levels.settings.ScreenFlashCue cue : lightShow.getScreenFlashes()) {
+            drawLine(viewer, level, cue.getStartMillis(), Color.fromRGB(cue.getRgb()), true);
+        }
+        for (ru.sortix.parkourbeat.levels.settings.FogCue cue : lightShow.getFogCues()) {
+            Color color = Color.fromRGB(cue.getFog().getRgb());
+            drawLine(viewer, level, cue.getStartMillis(), color, true);
+            drawLine(viewer, level, cue.getEndMillis(), color, false);
+        }
     }
 
     private void drawLine(@NonNull Player viewer,

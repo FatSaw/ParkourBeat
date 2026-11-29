@@ -125,7 +125,7 @@ public class SpectateScoreboard implements ParkourBeatScoreboard {
         lines.add(LangOptions.scoreboard_play_map.getComponent(lang,
             new Placeholders("%map%", mapName)));
         lines.add(LangOptions.scoreboard_play_ping.getComponent(lang,
-            new Placeholders("%ping%", ru.sortix.parkourbeat.stats.StatsFormat.ping(
+            new Placeholders("%ping%", BasicScoreboard.pingValue(
                 this.plugin.get(ru.sortix.parkourbeat.player.PingManager.class).getPing(target)))));
         lines.add(LangOptions.scoreboard_separator.getComponent(lang));
 

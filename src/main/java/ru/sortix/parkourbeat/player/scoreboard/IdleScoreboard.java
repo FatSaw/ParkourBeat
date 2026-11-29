@@ -66,6 +66,7 @@ public class IdleScoreboard implements ParkourBeatScoreboard {
 
         List<Component> lines = new ArrayList<>();
         lines.add(LangOptions.scoreboard_separator.getComponent(lang));
+        lines.add(BasicScoreboard.header(lang, "Профиль", "Profile", "Профіль"));
 
         lines.add(ru.sortix.parkourbeat.ui.ScoreIcons.mark(ru.sortix.parkourbeat.ui.Icons.Icon.USER, LangOptions.scoreboard_idle_nickname.getComponent(lang,
             new Placeholders("%rank%", playerRank),
@@ -92,16 +93,18 @@ public class IdleScoreboard implements ParkourBeatScoreboard {
         }
 
         lines.add(LangOptions.scoreboard_separator.getComponent(lang));
+        lines.add(BasicScoreboard.header(lang, "Сервер", "Server", "Сервер"));
 
-        lines.add(ru.sortix.parkourbeat.ui.ScoreIcons.mark(ru.sortix.parkourbeat.ui.Icons.Icon.PING, LangOptions.scoreboard_idle_ping.getComponent(lang,
-            new Placeholders("%ping%", ru.sortix.parkourbeat.stats.StatsFormat.ping(ping)))));
+        lines.add(ru.sortix.parkourbeat.ui.ScoreIcons.bare(LangOptions.scoreboard_idle_ping.getComponent(lang,
+            new Placeholders("%ping%", BasicScoreboard.pingValue(ping)))));
 
-        lines.add(ru.sortix.parkourbeat.ui.ScoreIcons.mark(ru.sortix.parkourbeat.ui.Icons.Icon.BOLT, LangOptions.scoreboard_idle_tps.getComponent(lang,
-            new Placeholders("%tps%", String.valueOf(tps)))));
+        lines.add(ru.sortix.parkourbeat.ui.ScoreIcons.bare(LangOptions.scoreboard_idle_tps.getComponent(lang,
+            new Placeholders("%tps%", BasicScoreboard.tpsValue(tps)))));
 
-        lines.add(ru.sortix.parkourbeat.ui.ScoreIcons.mark(ru.sortix.parkourbeat.ui.Icons.Icon.GLOBE, LangOptions.scoreboard_idle_ip.getComponent(lang)));
-        lines.add(ru.sortix.parkourbeat.ui.ScoreIcons.mark(ru.sortix.parkourbeat.ui.Icons.Icon.SEND, LangOptions.scoreboard_idle_tg.getComponent(lang)));
+        lines.add(ru.sortix.parkourbeat.ui.ScoreIcons.bare(LangOptions.scoreboard_idle_tg.getComponent(lang)));
+        // адрес - отдельной плашкой по центру; пустой строки после неё нет (лимит 15 строк)
         lines.add(LangOptions.scoreboard_separator.getComponent(lang));
+        lines.add(BasicScoreboard.site());
 
         this.board.setLines(lines);
     }

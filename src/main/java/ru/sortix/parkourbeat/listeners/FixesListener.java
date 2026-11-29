@@ -21,7 +21,7 @@ public class FixesListener implements Listener {
         "menu", "меню", "pbmenu", "spawn", "lobby", "hub", "status", "statreset", "template", "test",
         "tptoworld", "updatetrack", "backtolerance", "lookangle", "maxlookangle", "look-angle",
         "backtol", "back-tolerance", "offautolook", "autolook", "auto-look", "join", "stat", "stats", "statistic",
-        "top", "tops", "lvlstat", "lvlstats", "debugmode", "pbdebug", "bypassprivate"
+        "top", "tops", "lvlstat", "lvlstats", "debugmode", "pbdebug", "bypassprivate", "noclip", "nc", "lvlspawn", "lvlfinish", "subtitles"
     );
 
     @EventHandler

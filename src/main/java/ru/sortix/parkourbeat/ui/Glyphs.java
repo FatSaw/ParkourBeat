@@ -377,6 +377,26 @@ public final class Glyphs {
     /** Витрина 7x3 без страниц (реплеи). */
     public static char menuReplays(@Nullable String locale) { return (char) (0xE518 + localeSet(locale)); }
 
+    /** Погашенная плитка «Новый уровень» (ещё нельзя создавать) - поверх фона главного меню. */
+    public static char mainNewLocked(@Nullable String locale) {
+        return (char) (0xE5D7 + localeSet(locale));
+    }
+
+    public static final int MAIN_NEW_X = 79;
+    public static final int MAIN_NEW_WIDTH = 90;
+
+    /** Фоны меню инструментов (плоский стиль, своя плашка с названием): декор, готовые модели, (запас), (запас). */
+    public static final int TOOL_DECOR = 0;
+    /** Бывший фон списка зон: теперь «ГОТОВЫЕ МОДЕЛИ». */
+    public static final int TOOL_MODELS = 1;
+    public static final int TOOL_ZONES = 1;
+    public static final int TOOL_ZONE = 2;
+    public static final int TOOL_ACTION = 3;
+
+    public static char toolMenu(int kind, @Nullable String locale) {
+        return (char) (0xE5DA + Math.max(0, Math.min(3, kind)) * 3 + localeSet(locale));
+    }
+
     /** Фон главного меню (ru / en / uk). */
     public static char menuMain(@Nullable String locale) {
         return (char) (0xE509 + localeSet(locale));
@@ -394,6 +414,84 @@ public final class Glyphs {
     public static char menuLevels(@Nullable String locale) {
         return (char) (0xE503 + localeSet(locale));
     }
+
+    /**
+     * Новый фон списка уровней: витрина 7x3, вкладки сортировки и нижняя панель
+     * фильтров на месте инвентаря игрока (ru / en / uk). Высота 198 px.
+     */
+    public static char menuLevels2(@Nullable String locale) {
+        return (char) (0xE5A0 + localeSet(locale));
+    }
+
+    /** X вкладок сортировки внутри окна (их ширина - {@link #LEVELS_TAB_WIDTH}). */
+    public static final int[] LEVELS_TAB_X = {7, 61, 115};
+    public static final int LEVELS_TAB_WIDTH = 54;
+
+    /** Вдавленная (выбранная) вкладка сортировки 0..2 - накладывается на фон в заголовке. */
+    public static char levelsTabPressed(@Nullable String locale, int tab) {
+        return (char) (0xE5A3 + localeSet(locale) * 3 + Math.max(0, Math.min(2, tab)));
+    }
+
+    /** Нажатая клавиша сложности (18x20) - кладётся поверх выпуклой на фоне. */
+    public static final char LEVELS_KEY_DOWN = '';
+    public static final int LEVELS_KEY_WIDTH = 18;
+
+    /** X клавиши сложности, стоящей в колонке column нижней панели. */
+    public static int levelsKeyX(int column) {
+        return 8 + 18 * column - 1;
+    }
+
+    /** Вдавленная (выбранная) вкладка режима 0..4 (3D, 2D, Копатель, Дуэль, 360), 18x17. */
+    public static char levelsModePressed(int mode) {
+        return (char) (0xE5B3 + Math.max(0, Math.min(4, mode)));
+    }
+
+    public static final int LEVELS_MODE_WIDTH = 18;
+
+    /** Погашенные стрелки листалки (первая / последняя страница), 18x18. */
+    public static final char LEVELS_PAGER_PREV_OFF = '\uE5B8';
+    public static final char LEVELS_PAGER_NEXT_OFF = '\uE5B9';
+    public static final int LEVELS_PAGER_PREV_X = 43;
+    public static final int LEVELS_PAGER_NEXT_X = 115;
+    public static final int LEVELS_PAGER_WIDTH = 18;
+
+    /**
+     * Номер страницы «2/5» нашими цифрами - по центру окошка между стрелками
+     * (окошко x 62..113). Все цифры и «/» шириной 7 px вместе с промежутком.
+     */
+    @NonNull
+    public static TitleLabel levelsPageText(int page, int pages) {
+        String text = page + "/" + pages;
+        StringBuilder glyphs = new StringBuilder();
+        for (char c : text.toCharArray()) {
+            glyphs.append(c == '/' ? '\uE5C4' : (char) (0xE5BA + (c - '0')));
+        }
+        int width = 7 * text.length() - 1;
+        return new TitleLabel(glyphs.toString(), 62 + (52 - width) / 2, width);
+    }
+
+    /** Подписи тонких полосок сверху: что на них написано, зависит от режима списка. */
+    public static final int LEVELS_BAR_CREATE = 0;
+    public static final int LEVELS_BAR_MY = 1;
+    public static final int LEVELS_BAR_ALL = 2;
+    public static final int LEVELS_BAR_FEEDBACK = 3;
+    public static final int LEVELS_BAR_RESETS = 4;
+    public static final int LEVELS_BAR_RESETS_PENDING = 5;
+    /** X подписи левой и правой полоски, ширина подписи. */
+    public static final int[] LEVELS_BAR_X = {27, 99};
+    public static final int LEVELS_BAR_WIDTH = 68;
+
+    public static char levelsBarLabel(@Nullable String locale, int label) {
+        return (char) (0xE5C5 + localeSet(locale) * 6 + Math.max(0, Math.min(5, label)));
+    }
+
+    /** Подпись широкой кнопки порядка: «От лёгких» / «От сложных». */
+    public static char levelsOrderLabel(@Nullable String locale, boolean hardFirst) {
+        return (char) (0xE5AD + localeSet(locale) * 2 + (hardFirst ? 1 : 0));
+    }
+
+    public static final int LEVELS_ORDER_LABEL_X = 44;
+    public static final int LEVELS_ORDER_LABEL_WIDTH = 88;
 
     /** Фон меню оценки уровня (ru / en / uk). */
     public static char menuRate(@Nullable String locale) {
@@ -434,7 +532,19 @@ public final class Glyphs {
     // ==================== РАМКА НАВЕДЕНИЯ ====================
 
     /** Размеры нарисованных рамок (w x h) - те же, что в РП (символы E520..E525). */
-    private static final int[][] HOVER_SIZES = {{92, 20}, {74, 20}, {164, 20}, {164, 38}, {74, 38}, {92, 19}, {74, 19}};
+    private static final int[][] HOVER_SIZES = {{92, 20}, {74, 20}, {164, 20}, {164, 38}, {74, 38}, {92, 19}, {74, 19}, {56, 19},
+        {20, 15}, {74, 15}, {20, 19}, {20, 20}, {56, 22}, {92, 16},
+        // квадратные (без скругления) копии старых размеров - для меню нового стиля
+        {74, 38}, {92, 20},
+        // меню уровней в стиле «Бедрок»
+        {72, 20}, {20, 18}, {92, 18},
+        {18, 18}, {72, 18}, {20, 16}, {56, 18},
+        // меню «Уровень»: кнопка «Играть»
+        {162, 36},
+        // меню «Уровень»: высокие «Топ» и «Оценить»
+        {72, 53}};
+    /** С этого номера рамки - квадратные (новый стиль меню). */
+    private static final int SQUARE_HOVERS_FROM = 8;
 
     /**
      * Рамка вокруг кнопки из нескольких слотов, видимая только при наведении.
@@ -451,18 +561,71 @@ public final class Glyphs {
      */
     @NonNull
     public static Component hoverFrame(int c0, int r0, int c1, int r1, int tooltipWidth) {
-        int x0 = 6 + 18 * c0;
         int y0 = 16 + 18 * r0;
-        int w = 18 * (c1 - c0 + 1) + 2;
         int h = Math.min(16 + 18 * (r1 + 1) + 1, 124) - y0 + 1;
+        return frameGlyph(c0, c1, y0, h, tooltipWidth, false);
+    }
+
+    /**
+     * Рамка наведения по явной высоте окна - для слотов ниже сундука (инвентарь игрока
+     * идёт не по сетке сундука: между ними зазор). y0 - верх рамки в пикселях окна.
+     */
+    @NonNull
+    public static Component hoverFrameAt(int c0, int c1, int y0, int h, int tooltipWidth) {
+        return frameGlyph(c0, c1, y0, h, tooltipWidth, true);
+    }
+
+    /**
+     * Фон меню в РП опущен на 1 px (верх символа в заголовке = 13 - ascent, а не 14 - ascent),
+     * все координаты кнопок теперь точные. Рамку - туда же.
+     */
+    private static final int HOVER_DY = 1;
+
+    /** Символ рамки номер index: первые 16 - E520.., новые - F300.. (E530 и дальше заняты фонами). */
+    private static char hoverChar(int index) {
+        return (char) (index < 16 ? 0xE520 + index : 0xF300 + index - 16);
+    }
+
+    /** Рамка с явными x и шириной (кнопка не по сетке слотов). */
+    @NonNull
+    public static Component hoverFrameAtX(int x0, int w, int y0, int h, int tooltipWidth) {
         int index = -1;
-        for (int i = 0; i < HOVER_SIZES.length; i++) {
-            if (HOVER_SIZES[i][0] == w && HOVER_SIZES[i][1] == h) index = i;
+        for (int i = SQUARE_HOVERS_FROM; i < HOVER_SIZES.length; i++) {
+            if (HOVER_SIZES[i][0] == w && HOVER_SIZES[i][1] == h) { index = i; break; }
         }
         if (index < 0) return Component.empty();
         int b = 64 + Math.min(191, (tooltipWidth + 1) / 2);
-        return Component.text((char) (0xE520 + index) + space(-(w + 1)))
-            .color(net.kyori.adventure.text.format.TextColor.color(x0 - 88 + 128, y0 - 111 + 128, b))
+        return Component.text(hoverChar(index) + space(-(w + 1)))
+            .color(net.kyori.adventure.text.format.TextColor.color(x0 - 88 + 128, y0 + HOVER_DY - 111 + 128, b))
+            .decoration(TextDecoration.BOLD, false)
+            .decoration(TextDecoration.ITALIC, false);
+    }
+
+    @NonNull
+    public static org.bukkit.inventory.ItemStack withHoverAtX(@NonNull org.bukkit.inventory.ItemStack item,
+                                                              int x0, int w, int y0, int h) {
+        return withFrame(item, width -> hoverFrameAtX(x0, w, y0, h, width));
+    }
+
+    /**
+     * @param square квадратная рамка (меню нового стиля); старые меню со скруглёнными
+     *               кнопками получают прежнюю скруглённую, если такая есть
+     */
+    @NonNull
+    private static Component frameGlyph(int c0, int c1, int y0, int h, int tooltipWidth, boolean square) {
+        int x0 = 6 + 18 * c0;
+        int w = 18 * (c1 - c0 + 1) + 2;
+        int index = -1;
+        for (int i = 0; i < HOVER_SIZES.length; i++) {
+            if (HOVER_SIZES[i][0] != w || HOVER_SIZES[i][1] != h) continue;
+            boolean isSquare = i >= SQUARE_HOVERS_FROM;
+            if (index < 0 || isSquare == square) index = i;
+            if (isSquare == square) break;
+        }
+        if (index < 0) return Component.empty();
+        int b = 64 + Math.min(191, (tooltipWidth + 1) / 2);
+        return Component.text(hoverChar(index) + space(-(w + 1)))
+            .color(net.kyori.adventure.text.format.TextColor.color(x0 - 88 + 128, y0 + HOVER_DY - 111 + 128, b))
             .decoration(TextDecoration.BOLD, false)
             .decoration(TextDecoration.ITALIC, false);
     }
@@ -471,6 +634,19 @@ public final class Glyphs {
     @NonNull
     public static org.bukkit.inventory.ItemStack withHover(@NonNull org.bukkit.inventory.ItemStack item,
                                                            int c0, int r0, int c1, int r1) {
+        return withFrame(item, width -> hoverFrame(c0, r0, c1, r1, width));
+    }
+
+    /** Как {@link #withHover}, но рамка на явной высоте окна (см. {@link #hoverFrameAt}). */
+    @NonNull
+    public static org.bukkit.inventory.ItemStack withHoverAt(@NonNull org.bukkit.inventory.ItemStack item,
+                                                             int c0, int c1, int y0, int h) {
+        return withFrame(item, width -> hoverFrameAt(c0, c1, y0, h, width));
+    }
+
+    @NonNull
+    private static org.bukkit.inventory.ItemStack withFrame(@NonNull org.bukkit.inventory.ItemStack item,
+                                                            @NonNull java.util.function.IntFunction<Component> frame) {
         org.bukkit.inventory.meta.ItemMeta meta = item.getItemMeta();
         if (meta == null) return item;
         Component name = meta.displayName() == null ? Component.empty() : meta.displayName();
@@ -479,21 +655,59 @@ public final class Glyphs {
         if (lore != null) for (Component line : lore) width = Math.max(width, width(line));
         meta.displayName(Component.text()
             .decoration(TextDecoration.ITALIC, false)
-            .append(hoverFrame(c0, r0, c1, r1, width + 8))
+            .append(frame.apply(width + 8))
             .append(name)
             .build());
         item.setItemMeta(meta);
         return item;
     }
 
+    // ------------------------------------------------------------- новое меню редактора
+    /** Фон вкладки меню редактора (0..4) - см. build_editor2.py. */
+    public static char editorSection(int section, @Nullable String locale) {
+        return (char) (0xE9BB + section * 3 + localeSet(locale));
+    }
+
+    /** Накладка «кнопки нет» на ряд кнопок 0..3. */
+    public static char editorOff(int row) {
+        return (char) (0xE9CA + row);
+    }
+
+    /** Подпись вместо «Обзор»: 0 - «Копатель», 1 - «2D». */
+    public static char editorAlt(int kind, @Nullable String locale) {
+        return (char) (0xE9CE + kind * 3 + localeSet(locale));
+    }
+
+    public static final char HOVER_WIDE_KEY = '\uE530';   // 74x18
+    public static final char HOVER_TAB = '\uE53A';        // 22x22
+    public static final char HOVER_HEAD_KEY = '\uE53B';   // 20x22
+
+    /** Рамка наведения с точной позицией (x0, y0 - левый верх рамки в окне). */
+    @NonNull
+    public static org.bukkit.inventory.ItemStack withHoverRaw(@NonNull org.bukkit.inventory.ItemStack item,
+                                                              char glyph, int x0, int y0, int w) {
+        return withFrame(item, width -> {
+            int b = 64 + Math.min(191, (width + 1) / 2);
+            return Component.text(glyph + space(-(w + 1)))
+                .color(net.kyori.adventure.text.format.TextColor.color(x0 - 88 + 128, y0 + HOVER_DY - 111 + 128, b))
+                .decoration(TextDecoration.BOLD, false)
+                .decoration(TextDecoration.ITALIC, false);
+        });
+    }
+
     /** Подпись-картинка в заголовке окна: символ, его x в окне и ширина картинки. */
     public static final class TitleLabel {
-        final char ch;
+        final String text;
         final int x;
         final int width;
 
         public TitleLabel(char ch, int x, int width) {
-            this.ch = ch;
+            this(String.valueOf(ch), x, width);
+        }
+
+        /** Несколько символов подряд (например, цифры); width - их общая ширина. */
+        public TitleLabel(@NonNull String text, int x, int width) {
+            this.text = text;
             this.x = x;
             this.width = width;
         }
@@ -510,7 +724,7 @@ public final class Glyphs {
         out.append(space(-8)).append(background);
         int cursor = 177;
         for (TitleLabel label : labels) {
-            out.append(space(label.x - cursor)).append(label.ch);
+            out.append(space(label.x - cursor)).append(label.text);
             cursor = label.x + label.width + 1;
         }
         out.append(space(10 - cursor));

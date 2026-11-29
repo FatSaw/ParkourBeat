@@ -2,6 +2,7 @@ package ru.sortix.parkourbeat.levels.settings;
 
 import lombok.Getter;
 import lombok.NonNull;
+import lombok.Setter;
 import ru.sortix.parkourbeat.utils.TimeUtils;
 
 import javax.annotation.Nullable;
@@ -23,6 +24,32 @@ public class SkyCycleCue implements LightShowElement {
     private int startMillis;
     private int endMillis;
     private int cycleMillis;
+    /**
+     * Круговорот солнца вместо времени: солнце ходит между двумя положениями (градусы,
+     * 0 - полдень, 90 - закат), а свет мира и цвет неба остаются как есть. null - старый
+     * круговорот по времени суток.
+     */
+    @Setter
+    private @Nullable Float sunFrom;
+    @Setter
+    private @Nullable Float sunTo;
+
+    public static final float DEFAULT_SUN_FROM = 70.0F;
+    public static final float DEFAULT_SUN_TO = 100.0F;
+
+    public boolean isSunMode() {
+        return this.sunFrom != null && this.sunTo != null;
+    }
+
+    /** Положение солнца в этот момент (только в режиме солнца). Плавно, туда и обратно. */
+    public float getSunAngle(long songTimeMillis) {
+        float from = this.sunFrom == null ? DEFAULT_SUN_FROM : this.sunFrom;
+        float to = this.sunTo == null ? DEFAULT_SUN_TO : this.sunTo;
+        long elapsed = Math.max(0L, songTimeMillis - this.startMillis);
+        double phase = (elapsed % (this.cycleMillis * 2L)) / (double) (this.cycleMillis * 2L);
+        double progress = 0.5D - 0.5D * Math.cos(phase * Math.PI * 2.0D);
+        return (float) (from + (to - from) * progress);
+    }
 
     public SkyCycleCue(int startMillis, int endMillis, int cycleMillis) {
         this.startMillis = clamp(startMillis);
@@ -93,22 +120,31 @@ public class SkyCycleCue implements LightShowElement {
 
     @NonNull
     public SkyCycleCue copy() {
-        return new SkyCycleCue(this.startMillis, this.endMillis, this.cycleMillis);
+        SkyCycleCue copy = new SkyCycleCue(this.startMillis, this.endMillis, this.cycleMillis);
+        copy.sunFrom = this.sunFrom;
+        copy.sunTo = this.sunTo;
+        return copy;
     }
 
     @NonNull
     public String serialize() {
-        return this.startMillis + " " + this.endMillis + " " + this.cycleMillis;
+        String base = this.startMillis + " " + this.endMillis + " " + this.cycleMillis;
+        return this.isSunMode() ? base + " " + this.sunFrom + " " + this.sunTo : base;
     }
 
     @Nullable
     public static SkyCycleCue deserialize(@Nullable String input) {
         if (input == null) return null;
         String[] args = input.trim().split(" ");
-        if (args.length != 3) return null;
+        if (args.length != 3 && args.length != 5) return null;
         try {
-            return new SkyCycleCue(
+            SkyCycleCue cue = new SkyCycleCue(
                 Integer.parseInt(args[0]), Integer.parseInt(args[1]), Integer.parseInt(args[2]));
+            if (args.length == 5) {
+                cue.sunFrom = Float.parseFloat(args[3]);
+                cue.sunTo = Float.parseFloat(args[4]);
+            }
+            return cue;
         } catch (NumberFormatException e) {
             return null;
         }

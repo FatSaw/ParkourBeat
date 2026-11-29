@@ -56,65 +56,9 @@ public class CustomTexturesMenu extends ParkourBeatInventory implements EditLeve
         this.clearInventory();
 
         GameSettings settings = this.settings();
-        TextureVersionRange current = settings.getTextureVersionRange();
 
-        this.setItem(1, 5, ItemUtils.create(
-            settings.isCustomTextures() ? Material.LIME_CONCRETE : Material.GRAY_CONCRETE, meta -> {
-                meta.displayName(FallZonesMenu.text(settings.isCustomTextures()
-                    ? Lang.raw(this.lang, "auto.custom_textures_menu.update_items.1") : Lang.raw(this.lang, "auto.custom_textures_menu.update_items.2")));
-                List<Component> lore = new ArrayList<>();
-                lore.add(Component.empty());
-                lore.add(FallZonesMenu.text(Lang.raw(this.lang, "auto.custom_textures_menu.update_items.3")
-                    + (current == null ? Lang.raw(this.lang, "auto.custom_textures_menu.update_items.4") : current.getLabel())));
-                if (settings.isCustomTextures()) {
-                    lore.add(Component.empty());
-                    lore.add(FallZonesMenu.text(Lang.raw(this.lang, "auto.custom_textures_menu.update_items.5")));
-                    lore.add(FallZonesMenu.text(Lang.raw(this.lang, "auto.custom_textures_menu.update_items.6")));
-                }
-                meta.lore(lore);
-            }), null);
-
-        int index = 0;
-        for (TextureVersionRange range : TextureVersionRange.values()) {
-            int row = 2 + index / 9;
-            int column = 1 + index % 9;
-            index++;
-            if (row > 3) break;
-
-            boolean selected = range == current;
-            this.setItem(row, column, ItemUtils.create(
-                selected ? Material.SUNFLOWER : Material.SUNFLOWER, meta -> {
-                    meta.displayName(FallZonesMenu.text((selected ? "&a" : "&e") + range.getLabel()));
-                    List<Component> lore = new ArrayList<>();
-                    lore.add(Component.empty());
-                    if (selected) {
-                        lore.add(FallZonesMenu.text(Lang.raw(this.lang, "auto.custom_textures_menu.update_items.7")));
-                    } else {
-                        lore.add(FallZonesMenu.text(Lang.raw(this.lang, "auto.custom_textures_menu.update_items.8")));
-                    }
-                    meta.lore(lore);
-                    if (selected) meta.addEnchant(org.bukkit.enchantments.Enchantment.LURE, 1, true);
-                    meta.addItemFlags(org.bukkit.inventory.ItemFlag.HIDE_ENCHANTS);
-                }), event -> this.selectRange(event.getPlayer(), range));
-        }
-
-        this.setItem(4, 5, ItemUtils.create(
-            current == null ? Material.LIME_DYE : Material.BARRIER, meta -> {
-                meta.displayName(FallZonesMenu.text(current == null
-                    ? Lang.raw(this.lang, "auto.custom_textures_menu.update_items.9") : Lang.raw(this.lang, "auto.custom_textures_menu.update_items.10")));
-                List<Component> lore = new ArrayList<>();
-                lore.add(Component.empty());
-                if (current == null) {
-                    lore.add(FallZonesMenu.text(Lang.raw(this.lang, "auto.custom_textures_menu.update_items.11")));
-                } else {
-                    lore.add(FallZonesMenu.text(Lang.raw(this.lang, "auto.custom_textures_menu.update_items.12")));
-                    lore.add(FallZonesMenu.text(Lang.raw(this.lang, "auto.custom_textures_menu.update_items.13")));
-                    lore.add(FallZonesMenu.text(Lang.raw(this.lang, "auto.custom_textures_menu.update_items.14")));
-                }
-                meta.lore(lore);
-            }), event -> this.clearRange(event.getPlayer()));
-
-        this.setItem(5, 3, ItemUtils.create(Material.PAPER, meta -> {
+        // Всё, что нужно: загрузить пак, посмотреть, загружен ли он, и удалить его.
+        this.setItem(3, 3, ItemUtils.create(Material.PAPER, meta -> {
             meta.displayName(FallZonesMenu.text(Lang.raw(this.lang, "auto.custom_textures_menu.update_items.15")));
             List<Component> lore = new ArrayList<>();
             lore.add(Component.empty());
@@ -126,20 +70,31 @@ public class CustomTexturesMenu extends ParkourBeatInventory implements EditLeve
         }), event -> {
             Player player = event.getPlayer();
             if (!this.requireManager(player)) return;
-            if (this.settings().getTextureVersionRange() == null) {
-                player.sendMessage(FallZonesMenu.text(Lang.raw(this.lang, "auto.custom_textures_menu.update_items.19")));
-                return;
-            }
             player.closeInventory();
-            this.textures().requestUploadLink(
-                player, this.level.getUniqueId(), this.settings().getDisplayNameLegacy(false));
+            CustomTexturesManager manager = this.textures();
+            // Прокси хранит пак вместе с версией клиента: выставляем её сами, без вопросов.
+            if (this.settings().getTextureVersionRange() == null) {
+                this.settings().setTextureVersionRange(TextureVersionRange.V26);
+                manager.setVersionRange(player, this.level.getUniqueId(), TextureVersionRange.V26);
+            }
+            manager.requestUploadLink(player, this.level.getUniqueId(), this.settings().getDisplayNameLegacy(false));
         });
 
-        this.setItem(5, 5, RegularItems.closeInventory(this.lang),
-            event -> event.getPlayer().closeInventory());
+        this.setItem(3, 5, ItemUtils.create(
+            settings.isCustomTextures() ? Material.LIME_CONCRETE : Material.GRAY_CONCRETE, meta -> {
+                meta.displayName(FallZonesMenu.text(settings.isCustomTextures()
+                    ? Lang.raw(this.lang, "auto.custom_textures_menu.update_items.1") : Lang.raw(this.lang, "auto.custom_textures_menu.update_items.2")));
+                List<Component> lore = new ArrayList<>();
+                if (settings.isCustomTextures()) {
+                    lore.add(Component.empty());
+                    lore.add(FallZonesMenu.text(Lang.raw(this.lang, "auto.custom_textures_menu.update_items.5")));
+                    lore.add(FallZonesMenu.text(Lang.raw(this.lang, "auto.custom_textures_menu.update_items.6")));
+                }
+                meta.lore(lore);
+            }), null);
 
         if (settings.isCustomTextures()) {
-            this.setItem(5, 7, ItemUtils.create(Material.LAVA_BUCKET, meta -> {
+            this.setItem(3, 7, ItemUtils.create(Material.LAVA_BUCKET, meta -> {
                 meta.displayName(FallZonesMenu.text(Lang.raw(this.lang, "auto.custom_textures_menu.update_items.20")));
                 List<Component> lore = new ArrayList<>();
                 lore.add(Component.empty());
@@ -154,36 +109,11 @@ public class CustomTexturesMenu extends ParkourBeatInventory implements EditLeve
             });
         }
 
+        this.setItem(5, 5, RegularItems.closeInventory(this.lang),
+            event -> event.getPlayer().closeInventory());
+
         this.setItem(5, 9, ItemUtils.create(Material.REDSTONE_TORCH, meta ->
             meta.displayName(FallZonesMenu.text(Lang.raw(this.lang, "auto.custom_textures_menu.update_items.23")))
         ), event -> new EditorMainMenu(this.plugin, this.lang, this.activity).open(event.getPlayer()));
-    }
-
-    private void clearRange(@NonNull Player player) {
-        if (this.settings().getTextureVersionRange() == null) return;
-
-        this.settings().setTextureVersionRange(null);
-        this.updateItems();
-
-        player.sendMessage(FallZonesMenu.text(Lang.raw(this.lang, "auto.custom_textures_menu.clear_range.1")));
-
-        CustomTexturesManager manager = this.textures();
-        if (manager != null) manager.clearVersionRange(player, this.level.getUniqueId());
-    }
-
-    private void selectRange(@NonNull Player player, @NonNull TextureVersionRange range) {
-        this.settings().setTextureVersionRange(range);
-        this.updateItems();
-
-        player.sendMessage(FallZonesMenu.text(
-            Lang.raw(this.lang, "auto.custom_textures_menu.select_range.1") + range.getLabel()));
-
-        CustomTexturesManager manager = this.textures();
-        if (manager == null) {
-            player.sendMessage(FallZonesMenu.text(
-                Lang.raw(this.lang, "auto.custom_textures_menu.select_range.2")));
-            return;
-        }
-        manager.setVersionRange(player, this.level.getUniqueId(), range);
     }
 }

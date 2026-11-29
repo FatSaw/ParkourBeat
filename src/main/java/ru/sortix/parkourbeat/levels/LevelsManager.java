@@ -33,6 +33,8 @@ import java.util.function.Consumer;
 import ru.sortix.parkourbeat.utils.text.PbText;
 
 public class LevelsManager implements PluginManager {
+    private org.bukkit.scheduler.BukkitTask trailRenderingTask;
+    private int trailTick = 0;
     @Getter
     private final ParkourBeat plugin;
 
@@ -79,6 +81,15 @@ public class LevelsManager implements PluginManager {
                 controller.tickParticles();
             }
         }, 0, 5);
+
+        // путь потоком trail (пробный режим): каждый тик, половина струек в чётные тики,
+        // половина в нечётные, так что каждая вылетает раз в 2 тика
+        this.trailRenderingTask = plugin.getServer().getScheduler().runTaskTimerAsynchronously(plugin, () -> {
+            int tick = ++this.trailTick;
+            for (ParticleController controller : this.particleControllers) {
+                controller.tickTrail(tick);
+            }
+        }, 1, 1);
 
         this.autoSaveTask = plugin.getServer().getScheduler().runTaskTimer(plugin,
             this::saveEditedLevels, AUTOSAVE_PERIOD_TICKS, AUTOSAVE_PERIOD_TICKS);
@@ -282,6 +293,57 @@ public class LevelsManager implements PluginManager {
         return Collections.unmodifiableCollection(Lists.newArrayList(this.availableLevels.iterator()));
     }
 
+    /**
+     * ДОСВЕТИТЬ ПЛАТФОРМУ.
+     * <p>
+     * Свет в новом пустом мире сервер досчитывает не сразу, а через пару секунд. Если
+     * игрок прилетал раньше, чанк уходил ему вовсе без света неба, и платформа так и
+     * оставалась тёмной, пока рядом не поставят блок. Здесь чанки с платформой
+     * отправляются заново, когда свет уже готов.
+     */
+    /** Отправить игрокам мира свет одного чанка (на 1.16 свет идёт отдельным пакетом). */
+    private void sendChunkLight(@NonNull World world, int chunkX, int chunkZ) {
+        try {
+            Object handle = world.getClass().getMethod("getHandle").invoke(world);
+            String nms = handle.getClass().getPackage().getName();
+            Object provider = handle.getClass().getMethod("getChunkProvider").invoke(handle);
+            Object engine = provider.getClass().getMethod("getLightEngine").invoke(provider);
+            Class<?> pairClass = Class.forName(nms + ".ChunkCoordIntPair");
+            Object pair = pairClass.getConstructor(int.class, int.class).newInstance(chunkX, chunkZ);
+            Class<?> packetClass = Class.forName(nms + ".PacketPlayOutLightUpdate");
+            java.lang.reflect.Constructor<?> constructor =
+                packetClass.getConstructor(pairClass, Class.forName(nms + ".LightEngine"), boolean.class);
+            Class<?> packetInterface = Class.forName(nms + ".Packet");
+            for (org.bukkit.entity.Player player : world.getPlayers()) {
+                Object packet = constructor.newInstance(pair, engine, true);
+                Object entity = player.getClass().getMethod("getHandle").invoke(player);
+                Object connection = entity.getClass().getField("playerConnection").get(entity);
+                if (connection == null) continue;
+                connection.getClass().getMethod("sendPacket", packetInterface).invoke(connection, packet);
+            }
+        } catch (Throwable t) {
+            this.plugin.getLogger().log(java.util.logging.Level.FINE, "Unable to resend chunk light", t);
+        }
+    }
+
+    private void relightLater(@NonNull World world, @NonNull java.util.List<org.bukkit.block.Block> blocks) {
+        java.util.Set<Long> chunks = new java.util.HashSet<>();
+        for (org.bukkit.block.Block block : blocks) {
+            chunks.add(((long) (block.getX() >> 4) << 32) | ((block.getZ() >> 4) & 0xFFFFFFFFL));
+        }
+        for (long delay : new long[]{60L, 160L}) {
+            this.plugin.getServer().getScheduler().runTaskLater(this.plugin, () -> {
+                if (this.plugin.getServer().getWorld(world.getUID()) == null) return;
+                if (world.getPlayers().isEmpty()) return;
+                for (long key : chunks) {
+                    int x = (int) (key >> 32);
+                    int z = (int) key;
+                    if (world.isChunkLoaded(x, z)) sendChunkLight(world, x, z);
+                }
+            }, delay);
+        }
+    }
+
     @NonNull
     public CompletableFuture<Level> createLevel(
         @NonNull World.Environment environment, @NonNull UUID ownerId, @NonNull String ownerName, @NonNull String levelName) {
@@ -338,6 +400,13 @@ public class LevelsManager implements PluginManager {
         int levelChunkWidth = levelMode.isDuel()
             ? ru.sortix.parkourbeat.duel.DuelManager.DUEL_CHUNK_WIDTH
             : chunkWidth;
+        // УРОВЕНЬ НА 8 ЧАНКОВ - БЕЗ ШАБЛОНА.
+        //
+        // Шаблоны построены на 1 и 4 чанка, растягивать их не во что. Поэтому мир
+        // создаётся пустым, а на спавне лежит только площадка 3x3 из камня ровно
+        // посередине восьми чанков.
+        boolean huge = levelMode == ru.sortix.parkourbeat.twod.LevelMode.THREE_D
+            && levelChunkWidth >= GameSettings.HUGE_CHUNK_WIDTH;
         CompletableFuture<Level> result = new CompletableFuture<>();
         UUID levelId = this.getNextLevelId();
         WorldCreator worldCreator = this.levelsSettings.getLevelSettingDAO().newWorldCreator(levelId);
@@ -368,7 +437,7 @@ public class LevelsManager implements PluginManager {
         // Там нужна пустота, и копировать ради этого построенный шаблон, чтобы потом
         // стирать его чанк за чанком, бессмысленно: мир просто создаётся пустым.
         CompletableFuture<World> worldFuture;
-        if (levelMode.isThreeSixty() || levelMode.isDigger()) {
+        if (levelMode.isThreeSixty() || levelMode.isDigger() || huge) {
             worldFuture = this.worldsManager.createEmptyWorld(worldCreator);
         } else {
             File defaultLevelDirectory = this.getDefaultLevelDirectory(environment, levelChunkWidth, twoD);
@@ -443,6 +512,26 @@ public class LevelsManager implements PluginManager {
                     org.bukkit.Location templateStart =
                         defaultSettings.getStartWaypoint().toLocation(world);
 
+                    // Середина восьми чанков: полоса из конфига (чанк, где стоят обычные
+                    // уровни) оказывается сразу справа от неё, по 4 чанка в каждую сторону.
+                    int hugeCenterZ = 0;
+                    if (huge) {
+                        ru.sortix.parkourbeat.world.Cuboid strip = Settings.getLevelFixedEditableArea()
+                            .get(levelSettings.getWorldSettings().getDirection());
+                        int stripChunk = strip == null ? 0 : Math.floorDiv((int) Math.floor(strip.getMin().getZ()), 16);
+                        int areaMinZ = (stripChunk - GameSettings.HUGE_CHUNK_WIDTH / 2) * 16;
+                        levelSettings.getGameSettings().setAreaMinZ(areaMinZ);
+                        hugeCenterZ = areaMinZ + GameSettings.HUGE_CHUNK_WIDTH * 8;
+
+                        int spawnBlockX = defaultSettings.getSpawn().getBlockX();
+                        int ahead = switch (levelSettings.getDirectionChecker().direction()) {
+                            case NEGATIVE_X, NEGATIVE_Z -> -2;
+                            default -> 2;
+                        };
+                        templateStart = new org.bukkit.Location(world,
+                            spawnBlockX + ahead + 0.5D, platformY + 1.0D, hugeCenterZ + 0.5D);
+                    }
+
                     levelSettings.getWorldSettings().getWaypoints().clear();
 
                     // У ДУЭЛЬНОЙ КАРТЫ НЕТ НИ ОДНОЙ ГОТОВОЙ ТОЧКИ.
@@ -510,6 +599,27 @@ public class LevelsManager implements PluginManager {
                     // «высоко - значит полное небо» работало только у «Копателя».
                     if (levelMode.isThreeSixty()) {
                         templateSpawn.setY(platformY + 1.0D);
+                    }
+
+                    if (huge) {
+                        // Взгляд вдоль трассы.
+                        float yaw = switch (levelSettings.getDirectionChecker().direction()) {
+                            case POSITIVE_X -> -90.0F;
+                            case NEGATIVE_X -> 90.0F;
+                            case POSITIVE_Z -> 0.0F;
+                            case NEGATIVE_Z -> 180.0F;
+                        };
+                        templateSpawn = new org.bukkit.Location(world,
+                            templateSpawn.getBlockX() + 0.5D, platformY + 1.0D, hugeCenterZ + 0.5D, yaw, 0.0F);
+                        java.util.List<org.bukkit.block.Block> platform = new java.util.ArrayList<>();
+                        for (int dx = -1; dx <= 1; dx++) {
+                            for (int dz = -1; dz <= 1; dz++) {
+                                org.bukkit.block.Block block = world.getBlockAt(templateSpawn.getBlockX() + dx, platformY, hugeCenterZ + dz);
+                                block.setType(org.bukkit.Material.STONE, false);
+                                platform.add(block);
+                            }
+                        }
+                        this.relightLater(world, platform);
                     }
 
                     levelSettings.getWorldSettings().setSpawn(templateSpawn);
@@ -714,6 +824,7 @@ public class LevelsManager implements PluginManager {
         to.setLevelMode(from.getLevelMode());
         to.applyModeDefaults();
         to.setChunkWidth(from.getChunkWidth());
+        to.setAreaMinZ(from.getAreaMinZ());
 
         // Небо переезжает вместе с картой: папка мира копируется целиком, значит у копии
         // та же высота площадки и тот же level.dat, - и выглядеть она обязана так же.
@@ -727,6 +838,7 @@ public class LevelsManager implements PluginManager {
         to.setBossBarColor(from.getBossBarColor());
         to.setHideBossBar(from.isHideBossBar());
         to.setBorderPushStrength(from.getBorderPushStrength());
+        to.setPlayerScale(from.getPlayerScale());
         to.setCheckpointAttempts(from.getCheckpointAttempts());
         // Жёсткость геймплея - это настройка трассы, а не заработанная оценка,
         // поэтому она переезжает. А вот рейтинговая сложность и голоса игроков - нет.
@@ -1110,6 +1222,9 @@ public class LevelsManager implements PluginManager {
 
     @Override
     public void disable() {
+        if (this.trailRenderingTask != null && !this.trailRenderingTask.isCancelled()) {
+            this.trailRenderingTask.cancel();
+        }
         if (!this.particlesRenderingTask.isCancelled()) {
             this.particlesRenderingTask.cancel();
         }

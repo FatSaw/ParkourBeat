@@ -63,6 +63,7 @@ public class PlayScoreboard implements ParkourBeatScoreboard {
 
         List<Component> lines = new ArrayList<>();
         lines.add(LangOptions.scoreboard_separator.getComponent(lang));
+        lines.add(BasicScoreboard.header(lang, "Забег", "Run", "Забіг"));
 
         if (this.game.getLevel().getLevelSettings().getGameSettings().isThreeSixtyLevel()) {
             // На 360-уровне вместо процентов - набранная высота: пути, по которому
@@ -88,15 +89,16 @@ public class PlayScoreboard implements ParkourBeatScoreboard {
             new Placeholders("%score%", String.valueOf(currentScore)))));
 
         lines.add(LangOptions.scoreboard_separator.getComponent(lang));
+        lines.add(BasicScoreboard.header(lang, "Уровень", "Level", "Рівень"));
 
         lines.add(ru.sortix.parkourbeat.ui.ScoreIcons.mark(ru.sortix.parkourbeat.ui.Icons.Icon.MAP, LangOptions.scoreboard_play_map.getComponent(lang,
             new Placeholders("%map%", mapName))));
 
-        lines.add(ru.sortix.parkourbeat.ui.ScoreIcons.mark(ru.sortix.parkourbeat.ui.Icons.Icon.PING, LangOptions.scoreboard_play_ping.getComponent(lang,
-            new Placeholders("%ping%", ru.sortix.parkourbeat.stats.StatsFormat.ping(ping)))));
+        lines.add(ru.sortix.parkourbeat.ui.ScoreIcons.bare(LangOptions.scoreboard_play_ping.getComponent(lang,
+            new Placeholders("%ping%", BasicScoreboard.pingValue(ping)))));
 
-        lines.add(ru.sortix.parkourbeat.ui.ScoreIcons.mark(ru.sortix.parkourbeat.ui.Icons.Icon.BOLT, LangOptions.scoreboard_play_tps.getComponent(lang,
-            new Placeholders("%tps%", String.valueOf(tps)))));
+        lines.add(ru.sortix.parkourbeat.ui.ScoreIcons.bare(LangOptions.scoreboard_play_tps.getComponent(lang,
+            new Placeholders("%tps%", BasicScoreboard.tpsValue(tps)))));
 
         lines.add(LangOptions.scoreboard_separator.getComponent(lang));
 

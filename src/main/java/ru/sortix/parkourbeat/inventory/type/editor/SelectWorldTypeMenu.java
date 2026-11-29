@@ -88,6 +88,9 @@ public class SelectWorldTypeMenu extends ParkourBeatInventory implements EditLev
 
         this.setWidthItem(30, LevelWidthSwitcher.NARROW_CHUNKS);
         this.setWidthItem(31, LevelWidthSwitcher.WIDE_CHUNKS);
+        if (LevelWidthSwitcher.allowsHuge(this.level.getLevelSettings().getGameSettings().getLevelMode())) {
+            this.setWidthItem(32, LevelWidthSwitcher.HUGE_CHUNKS);
+        }
 
         this.setItem(
             45,
@@ -101,12 +104,12 @@ public class SelectWorldTypeMenu extends ParkourBeatInventory implements EditLev
      * уровень ненадолго закрывается и открывается заново.
      */
     private void setWidthItem(int slot, int target) {
-        int current = this.level.getLevelSettings().getGameSettings().getChunkWidth()
-            >= LevelWidthSwitcher.WIDE_CHUNKS
-            ? LevelWidthSwitcher.WIDE_CHUNKS : LevelWidthSwitcher.NARROW_CHUNKS;
+        int current = LevelWidthSwitcher.normalize(this.level.getLevelSettings().getGameSettings().getChunkWidth());
         boolean isCurrent = target == current;
         boolean isPending = this.pendingWidth != null && this.pendingWidth == target;
-        ru.sortix.parkourbeat.ui.Icons.Button button = target == LevelWidthSwitcher.WIDE_CHUNKS
+        ru.sortix.parkourbeat.ui.Icons.Button button = target == LevelWidthSwitcher.HUGE_CHUNKS
+            ? ru.sortix.parkourbeat.ui.Icons.Button.SIZE_8
+            : target == LevelWidthSwitcher.WIDE_CHUNKS
             ? ru.sortix.parkourbeat.ui.Icons.Button.SIZE_4 : ru.sortix.parkourbeat.ui.Icons.Button.SIZE_1;
         this.setItem(
             slot,
@@ -123,7 +126,7 @@ public class SelectWorldTypeMenu extends ParkourBeatInventory implements EditLev
                         lore.add(line(Lang.raw(this.lang, "auto.select_world_type_menu.set_width_item.4")));
                         lore.add(line(Lang.raw(this.lang, "auto.select_world_type_menu.set_width_item.5")));
                         lore.add(line(Lang.raw(this.lang, "auto.select_world_type_menu.set_width_item.6")));
-                    } else if (target == LevelWidthSwitcher.WIDE_CHUNKS) {
+                    } else if (target > current) {
                         lore.add(line(Lang.raw(this.lang, "auto.select_world_type_menu.set_width_item.7")));
                         lore.add(line(Lang.raw(this.lang, "auto.select_world_type_menu.set_width_item.8")));
                         lore.add(line(Lang.raw(this.lang, "auto.select_world_type_menu.set_width_item.9")));

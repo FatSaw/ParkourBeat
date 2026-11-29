@@ -47,7 +47,7 @@ import java.util.logging.Level;
  */
 public final class PacketHologram {
     // индексы данных TextDisplay в 1.19.4
-    private static final int SCALE = 11, BILLBOARD = 14, VIEW_RANGE = 16, TEXT = 22, LINE_WIDTH = 23,
+    private static final int SCALE = 11, BILLBOARD = 14, BRIGHTNESS = 15, VIEW_RANGE = 16, TEXT = 22, LINE_WIDTH = 23,
         BACKGROUND = 24, TEXT_OPACITY = 25, STYLE = 26;
     /** FIXED: голограмма не крутится за игроком, а стоит как табличка - повернута как NPC. */
     private static final byte BILLBOARD_FIXED = 0;
@@ -85,6 +85,26 @@ public final class PacketHologram {
 
     public PacketHologram seeThrough(boolean value) {
         this.seeThrough = value;
+        return this;
+    }
+
+    private boolean shadow = true;
+
+    /** Тень под буквами (по умолчанию есть). До первого show(). */
+    public PacketHologram shadow(boolean value) {
+        this.shadow = value;
+        return this;
+    }
+
+    /** Своя яркость (block << 4 | sky << 20) или -1 - свет берётся из мира. */
+    private int brightness = -1;
+
+    /**
+     * Всегда полная яркость. Иначе текст освещается миром в точке сущности: в тени,
+     * ночью и с шейдерпаками он темнеет. До первого show().
+     */
+    public PacketHologram fullBright() {
+        this.brightness = (15 << 4) | (15 << 20);
         return this;
     }
     private final UUID uuid = UUID.randomUUID();
@@ -392,10 +412,11 @@ public final class PacketHologram {
             data.add(new EntityData(TRANSLATION, types.vector3FType, new Vector3f(this.tx, this.ty, this.tz)));
             data.add(new EntityData(BILLBOARD, types.byteType, this.billboard));
             data.add(new EntityData(VIEW_RANGE, types.floatType, 1.5F));
+            if (this.brightness >= 0) data.add(new EntityData(BRIGHTNESS, types.varIntType, this.brightness));
             data.add(new EntityData(LINE_WIDTH, types.varIntType, 400));
             data.add(new EntityData(BACKGROUND, types.varIntType, this.background));
             data.add(new EntityData(TEXT_OPACITY, types.byteType, (byte) -1));
-            data.add(new EntityData(STYLE, types.byteType, (byte) (STYLE_SHADOW | (this.seeThrough ? 0x02 : 0))));
+            data.add(new EntityData(STYLE, types.byteType, (byte) ((this.shadow ? STYLE_SHADOW : 0) | (this.seeThrough ? 0x02 : 0))));
         }
         PacketWrapper wrapper = PacketWrapper.create(ClientboundPackets1_19_4.SET_ENTITY_DATA, connection);
         wrapper.write(Types.VAR_INT, this.entityId);

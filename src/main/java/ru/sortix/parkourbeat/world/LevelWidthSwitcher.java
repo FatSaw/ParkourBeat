@@ -25,7 +25,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * Смена ширины уровня: один чанк или четыре.
+ * Смена ширины уровня: 1, 4 или 8 чанков.
  * <p>
  * Блоки при этом НЕ переносятся, и это не упрощение, а суть решения. Широкая площадка
  * расширяется в обе стороны поровну от исходной полосы (см. {@code Level.widen}), поэтому
@@ -40,10 +40,43 @@ import java.util.concurrent.CompletableFuture;
 public class LevelWidthSwitcher {
     public static final int NARROW_CHUNKS = 1;
     public static final int WIDE_CHUNKS = 4;
+    public static final int HUGE_CHUNKS = 8;
+
+    /** Ширина уровня, приведённая к одному из размеров: 1, 4 или 8. */
+    /** Режимы, у которых бывает уровень на 8 чанков. */
+    public static boolean allowsHuge(@NonNull ru.sortix.parkourbeat.twod.LevelMode mode) {
+        return mode == ru.sortix.parkourbeat.twod.LevelMode.THREE_D || mode.isDigger();
+    }
+
+    public static int normalize(int chunkWidth) {
+        return chunkWidth >= HUGE_CHUNKS ? HUGE_CHUNKS : chunkWidth >= WIDE_CHUNKS ? WIDE_CHUNKS : NARROW_CHUNKS;
+    }
 
     @NonNull
     public static String getDisplayName(int chunkWidth) {
-        return chunkWidth >= WIDE_CHUNKS ? "&b4 чанка" : "&f1 чанк";
+        int width = normalize(chunkWidth);
+        return width == HUGE_CHUNKS ? "&d8 чанков" : width == WIDE_CHUNKS ? "&b4 чанка" : "&f1 чанк";
+    }
+
+    /**
+     * Где начнётся площадка после смены ширины.
+     * <p>
+     * Площадка растёт и сужается В ОБЕ СТОРОНЫ поровну (при нечётной разнице лишний
+     * чанк уходит влево), поэтому старая постройка остаётся посередине. null - обратно
+     * на исходную полосу из конфига: так сужается старый широкий уровень, который
+     * когда-то расширялся только вправо и начала у себя не записал.
+     */
+    @javax.annotation.Nullable
+    static Integer targetAreaMinZ(@NonNull Level level, int current, int target) {
+        GameSettings gameSettings = level.getLevelSettings().getGameSettings();
+        if (gameSettings.getAreaMinZ() == null && target == NARROW_CHUNKS) return null;
+        // Записанное начало, а не край площадки: у 8 чанков по краям ещё запас.
+        int currentMin = gameSettings.getAreaMinZ() != null
+            ? gameSettings.getAreaMinZ()
+            : (int) Math.floor(level.getCuboid().getMin().getZ());
+        int difference = target - current;
+        int side = (Math.abs(difference) + 1) / 2;
+        return difference > 0 ? currentMin - side * 16 : currentMin + side * 16;
     }
 
     /**
@@ -67,8 +100,18 @@ public class LevelWidthSwitcher {
             return;
         }
 
-        int current = gameSettings.getChunkWidth() >= WIDE_CHUNKS ? WIDE_CHUNKS : NARROW_CHUNKS;
-        int target = targetChunkWidth >= WIDE_CHUNKS ? WIDE_CHUNKS : NARROW_CHUNKS;
+        int current = normalize(gameSettings.getChunkWidth());
+        int target = normalize(targetChunkWidth);
+
+        // 8 чанков - у обычного 3D-уровня и у «Копателя»: у остальных режимов площадка
+        // устроена по-своему (2D-шаблон, куб 360).
+        if (target == HUGE_CHUNKS && !allowsHuge(gameSettings.getLevelMode())) {
+            send(initiator, ru.sortix.parkourbeat.decor.Tr.t(PlayerLang.of(initiator),
+                "&c8 чанков бывает только у обычного 3D и Копателя",
+                "&c8 chunks are only for regular 3D and Digger",
+                "&c8 чанків буває лише у звичайного 3D і Копача"));
+            return;
+        }
 
         if (current == target) {
             send(initiator, Lang.raw(PlayerLang.of(initiator), "auto.level_width_switcher.switch_width.1"));
@@ -96,8 +139,10 @@ public class LevelWidthSwitcher {
             editorsToReturn.add(player.getUniqueId());
         }
 
-        // Сужение обратно до одного чанка отрезало бы всё, что построено по краям.
-        if (target == NARROW_CHUNKS && !isBuildOnlyInCenter(level)) {
+        Integer newAreaMinZ = targetAreaMinZ(level, current, target);
+
+        // Сужение отрезало бы всё, что построено по краям.
+        if (target < current && !isBuildInside(level, newAreaMinZ, target)) {
             send(initiator, Lang.raw(PlayerLang.of(initiator), "auto.level_width_switcher.switch_width.6"));
             send(initiator, Lang.raw(PlayerLang.of(initiator), "auto.level_width_switcher.switch_width.7"));
             return;
@@ -111,6 +156,7 @@ public class LevelWidthSwitcher {
         }
 
         gameSettings.setChunkWidth(target);
+        gameSettings.setAreaMinZ(newAreaMinZ);
 
         // Настройки и блоки пишутся на диск ДО выгрузки мира: дальше мир уходит
         // из памяти, и всё несохранённое было бы потеряно.
@@ -136,7 +182,7 @@ public class LevelWidthSwitcher {
                 } else {
                     broadcast(plugin, editorsToReturn,
                         Lang.raw(PlayerLang.of(initiator), "auto.level_width_switcher.switch_width.11") + getDisplayName(target));
-                    if (target == WIDE_CHUNKS) {
+                    if (target > current) {
                         broadcast(plugin, editorsToReturn,
                             Lang.raw(PlayerLang.of(initiator), "auto.level_width_switcher.switch_width.12"));
                     }
@@ -153,22 +199,30 @@ public class LevelWidthSwitcher {
      * смотрим на то, что переносит смысл: точки пути и спавн. Постройку по краям игрок
      * увидит сам, а вот молча потерянный путь заметить трудно.
      */
-    private static boolean isBuildOnlyInCenter(@NonNull Level level) {
-        Cuboid narrow = Settings.getLevelFixedEditableArea()
-            .get(level.getLevelSettings().getWorldSettings().getDirection());
-        if (narrow == null) return true;
-
-        double minZ = narrow.getMin().getZ();
-        double maxZ = narrow.getMax().getZ();
+    private static boolean isBuildInside(@NonNull Level level, @javax.annotation.Nullable Integer areaMinZ, int chunks) {
+        double minZ;
+        double maxZ;
+        if (areaMinZ != null) {
+            minZ = areaMinZ;
+            maxZ = areaMinZ + chunks * 16 - 1;
+        } else {
+            Cuboid narrow = Settings.getLevelFixedEditableArea()
+                .get(level.getLevelSettings().getWorldSettings().getDirection());
+            if (narrow == null) return true;
+            minZ = narrow.getMin().getZ();
+            maxZ = narrow.getMax().getZ();
+        }
+        // Блок с координатой maxZ ещё внутри: сравниваем с его дальней гранью.
+        maxZ += 1.0D;
 
         for (ru.sortix.parkourbeat.levels.Waypoint waypoint
             : level.getLevelSettings().getWorldSettings().getWaypoints()) {
             double z = waypoint.getLocation().getZ();
-            if (z < minZ || z > maxZ) return false;
+            if (z < minZ || z >= maxZ) return false;
         }
 
         double spawnZ = level.getLevelSettings().getWorldSettings().getSpawn().getZ();
-        return spawnZ >= minZ && spawnZ <= maxZ;
+        return spawnZ >= minZ && spawnZ < maxZ;
     }
 
     private static void returnEditors(@NonNull ParkourBeat plugin,

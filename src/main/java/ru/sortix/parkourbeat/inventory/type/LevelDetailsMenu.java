@@ -30,13 +30,12 @@ public class LevelDetailsMenu extends ParkourBeatInventory {
     public LevelDetailsMenu(@NonNull ParkourBeat plugin, String lang, @NonNull GameSettings settings,
                             @NonNull Player player, @NonNull LevelsListMenu.DisplayMode sourceMode) {
         super(plugin, 6, lang, ru.sortix.parkourbeat.ui.Glyphs.menuTitle(ru.sortix.parkourbeat.ui.Glyphs.menuDetails(lang),
-            ru.sortix.parkourbeat.ui.Icons.Icon.MAP.component().append(net.kyori.adventure.text.Component.text(" "))
-                .append(LangOptions.inventory_leveldetails_title.getComponent(lang,
-                    new Placeholders("%level%", PbText.keepColors(settings.getDisplayNameLegacy(false)))))));
+            LangOptions.inventory_leveldetails_title.getComponent(lang,
+                new Placeholders("%level%", PbText.keepColors(settings.getDisplayNameLegacy(false))))));
 
 
         // 1) статистика — открывает топ прохождений уровня (п.8 ТЗ)
-        this.fillHover(TOP_SLOTS, 0, 3, 3, 3, ItemUtils.modifyMeta(ru.sortix.parkourbeat.ui.Icons.empty(), meta -> {
+        this.fillHover(TOP_SLOTS, 8, 54, 77, 104, ItemUtils.modifyMeta(ru.sortix.parkourbeat.ui.Icons.empty(), meta -> {
             meta.displayName(LangOptions.inventory_leveldetails_stats_name.getComponent(lang));
 
             List<Component> statsLore = new ArrayList<>(
@@ -76,7 +75,7 @@ public class LevelDetailsMenu extends ParkourBeatInventory {
         }), event -> new LevelTopMenu(plugin, lang, settings, player).open(player));
 
         // 2) играть
-        this.fillHover(PLAY_SLOTS, 0, 0, 8, 1, ItemUtils.modifyMeta(ru.sortix.parkourbeat.ui.Icons.empty(), meta -> {
+        this.fillHover(PLAY_SLOTS, 8, 18, 167, 51, ItemUtils.modifyMeta(ru.sortix.parkourbeat.ui.Icons.empty(), meta -> {
             String trackName = settings.getMusicTrack() != null ? settings.getMusicTrack().getName() : Lang.raw(lang, "level.track.none");
 
             List<Component> lore = new ArrayList<>(LangOptions.inventory_leveldetails_play_lore.getComponents(lang,
@@ -120,11 +119,8 @@ public class LevelDetailsMenu extends ParkourBeatInventory {
             }
 
             if (settings.isCustomTextures()) {
-                lore.add(Lang.item(lang, "level.textures.custom"));
-                if (settings.getTextureVersionRange() != null) {
-                    lore.add(Lang.item(lang, "level.textures.versions",
-                        "%versions%", settings.getTextureVersionRange().getLabel()));
-                }
+                lore.add(PbText.item(ru.sortix.parkourbeat.ui.SmallCaps.convertTemplate(
+                    Lang.raw(lang, "level.textures.custom"))));
             }
 
             meta.displayName(LangOptions.inventory_leveldetails_play_name.getComponent(lang, new Placeholders("%unique_name%", settings.getUniqueName() == null ? "#" + settings.getUniqueNumber() : settings.getUniqueName())));
@@ -135,7 +131,7 @@ public class LevelDetailsMenu extends ParkourBeatInventory {
         });
 
         // 3) Оценка сложности
-        this.fillHover(RATE_SLOTS, 5, 3, 8, 3, ItemUtils.modifyMeta(ru.sortix.parkourbeat.ui.Icons.empty(), meta -> {
+        this.fillHover(RATE_SLOTS, 98, 54, 167, 104, ItemUtils.modifyMeta(ru.sortix.parkourbeat.ui.Icons.empty(), meta -> {
             meta.displayName(LangOptions.inventory_leveldetails_rate_name.getComponent(lang));
             meta.lore(LangOptions.inventory_leveldetails_rate_lore.getComponents(lang, new Placeholders("%difficulty%", settings.getDifficulty().getDisplayName())));
         }), event -> {
@@ -170,14 +166,17 @@ public class LevelDetailsMenu extends ParkourBeatInventory {
         return formatted;
     }
 
-    // ---- большие плитки (фон menu_details в РП): «Играть» 9x2, «Топ» и «Оценить» 4x1
+    // ---- большие плитки (фон menu_details в РП): «Играть» 9x2, «Топ» и «Оценить» 4x3, по краям предметов
     private static final int[] PLAY_SLOTS = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17};
-    private static final int[] TOP_SLOTS = {27, 28, 29, 30};
-    private static final int[] RATE_SLOTS = {32, 33, 34, 35};
+    // ряды 2-4: «Топ» - клетки 0-3, «Оценить» - 5-8
+    private static final int[] TOP_SLOTS = {18, 19, 20, 21, 27, 28, 29, 30, 36, 37, 38, 39};
+    private static final int[] RATE_SLOTS = {23, 24, 25, 26, 32, 33, 34, 35, 41, 42, 43, 44};
 
-    private void fillHover(int[] slots, int c0, int r0, int c1, int r1, org.bukkit.inventory.ItemStack item,
+    /** Кнопка нарисована по краям предметов (x0..x1, y0..y1 в пикселях окна), рамка - по её контуру. */
+    private void fillHover(int[] slots, int x0, int y0, int x1, int y1, org.bukkit.inventory.ItemStack item,
                            java.util.function.Consumer<ru.sortix.parkourbeat.inventory.event.ClickEvent> action) {
-        org.bukkit.inventory.ItemStack framed = ru.sortix.parkourbeat.ui.Glyphs.withHover(item, c0, r0, c1, r1);
+        org.bukkit.inventory.ItemStack framed = ru.sortix.parkourbeat.ui.Glyphs.withHoverAtX(
+            item, x0 - 1, x1 - x0 + 3, y0 - 1, y1 - y0 + 3);
         for (int slot : slots) this.setItem(slot, framed, action);
     }
 }

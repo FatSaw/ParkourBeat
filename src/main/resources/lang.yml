@@ -8,29 +8,34 @@ localisation:
       idle:
         mapnone: &aSpawn
         nickname: &8◆ &#BDB8CCNickname: %rank% <v>&f%name%</v>
-        score: &8◆ &#BDB8CCScore: &e%score%
-        accuracy: &8◆ &#BDB8CCAccuracy: &e%accuracy%%
-        maxcombo: &8◆ &#BDB8CCMax Combo: &ex%combo%
+        score: &8◆ &#BDB8CCScore: &#DDA8FF%score%
+        accuracy: &8◆ &#BDB8CCAccuracy: &#DDA8FF%accuracy%%
+        maxcombo: &8◆ &#BDB8CCMax Combo: &#DDA8FFx%combo%
         map: &8◆ &#BDB8CCMap: <v>%map%</v>
-        ping: &8◆ &#BDB8CCPing: %ping%&r&7 ms
-        tps: &8◆ &#BDB8CCTPS: &a%tps%
+        ping: &8◆ &#BDB8CCPing: %ping%
+        tps: &8◆ &#BDB8CCTPS: %tps%
         ip: &8◆ &#BDB8CCIP: <g:accent>parkourbeat.com</g>
         tg: &8◆ &#BDB8CCTelegram: <g:#229ED9:#2AABEE>@parkourbeat</g>
       play:
-        progress: &8◆ &#BDB8CCProgress: &e%progress%%
-        time: &8◆ &#BDB8CCTime: &e%time%
-        accuracy: &8◆ &#BDB8CCAccuracy: &e%accuracy%% &8· %grade%
-        combo: &8◆ &#BDB8CCCombo: &ex%combo%
-        coins: &8◆ &#BDB8CCCoins: &e%coins%&7/&e%total%
-        attempt: &8◆ &#BDB8CCAttempt: &e#%attempt%
-        stars: &8◆ &#BDB8CCStars: &e%stars%
-        score: &8◆ &#BDB8CCScore: &e%score%
+        progress: &8◆ &#BDB8CCProgress: &#DDA8FF%progress%%
+        time: &8◆ &#BDB8CCTime: &#DDA8FF%time%
+        accuracy: &8◆ &#BDB8CCAccuracy: &#DDA8FF%accuracy%% &8· %grade%
+        combo: &8◆ &#BDB8CCCombo: &#DDA8FFx%combo%
+        coins: &8◆ &#BDB8CCCoins: &#DDA8FF%coins%&7/&#DDA8FF%total%
+        attempt: &8◆ &#BDB8CCAttempt: &#DDA8FF#%attempt%
+        stars: &8◆ &#BDB8CCStars: &#DDA8FF%stars%
+        score: &8◆ &#BDB8CCScore: &#DDA8FF%score%
         map: &8◆ &#BDB8CCMap: <v>%map%</v>
-        ping: &8◆ &#BDB8CCPing: %ping%&r&7 ms
-        tps: &8◆ &#BDB8CCTPS: &a%tps%
+        ping: &8◆ &#BDB8CCPing: %ping%
+        tps: &8◆ &#BDB8CCTPS: %tps%
     tablist:
-      header: %logo%\n\n&8◇ &#BDB8CCMap: <v>%map%</v>\n&8◇ &#BDB8CCRank: %rank%\n&8◇ &#BDB8CCPing: %ping%&r&7 ms &8│ &#BDB8CCTPS: &a%tps%\n
-      footer: \n&8◇ &#BDB8CCIP: <g:accent>parkourbeat.com</g>\n&8◇ &#BDB8CCDiscord: <g:#7FA6FF:#5865F2>dsc.gg/parkourbeat</g>\n&8◇ &#BDB8CCTelegram: <g:#229ED9:#2AABEE>@parkourbeat</g>
+      header: %logo%\n\n&f%chip%&#BDB8CCmap <v>%map%</v> &8| &#BDB8CCtop %rank% &8| &#BDB8CCping %ping%\n
+      footer: \n&f%chip%<g:accent>parkourbeat.com</g>\n\n&f%chip%<g:#7FA6FF:#5865F2>dsc.gg/parkourbeat</g> &8| <g:#229ED9:#2AABEE>@parkourbeat</g>
+    subtitles:
+      join: &8• &7This level has subtitles, you can turn off song subtitles with the command &e/subtitles &7or in the settings in the menu
+      hover: &7Click to turn subtitles off
+      enabled: &aSong subtitles are on
+      disabled: &7Song subtitles are off
     command:
       usage: Usage
     level:
@@ -173,7 +178,7 @@ localisation:
         jumpcolor:
           name: &8◆ &6Цвет прыжков
           lore1: &7Цвет круга частиц триггера прыжка
-          lore2: &7Применяется к новым точкам трека
+          lore2: &7Перекрашивает весь путь, зоны цвета не трогает
           lore_left: &8ЛКМ - ввести HEX
           lore_right: &8ПКМ - сбросить (инверсия)
           reset: &aЦвет прыжков сброшен (инверсия цвета пути)
@@ -231,7 +236,7 @@ localisation:
           turnedoff: Infinite run switched off
         particlecolor:
           name: &8◆ §6Particle color
-          lore: §eChanges the color of particles after\n§ereaching a certain position.\n§eYou will need to specify the HEX-color\n§ein the chat. Example: #FFCC66
+          lore: §eRecolors the whole particle path,\n§eold points too. Color zones of the light\n§eshow stay as they are.\n§eType a HEX color in chat. Example: #FFCC66
           unavilable: The function is not available at the moment
           timetochange: You have 30 seconds to specify the HEX-color in the chat. Example: #FFCC66\n[{"text":"You can choose a color "},{"text":"here","underlined":true,"color":"white","clickEvent":{"action":"open_url","value":"https://google.com/search?q=color+picker"}},{"text":" (clickable)"}]\n
           timeout: Color not selected
@@ -386,7 +391,7 @@ localisation:
           name: &8◆ §6Rating Feedback
           lore: §ePlayer votes
       leveldetails:
-        title: &d&l%level%
+        title: %level%
         stats:
           name: §bStatistics
           lore: §7Best runs on this map
@@ -812,6 +817,16 @@ localisation:
       editor:
         test: §bTest level
         parameters: §cLevel parameters
+        noclip:
+          name: &8◆ &dNoClip
+          lore: &eRMB &7- enter or leave NoClip
+          enabled: &dNoClip on
+          disabled: &7NoClip off
+          only_editor: &cNoClip works only in builder mode
+        tools:
+          dropped: &8• &7Get the builder tools back with the command &e/edit
+          dropped_hover: &7Click to get the tools back
+          restored: &8• &aBuilder tools are back
         points:
           item:
             name: &8◆ §6Path (see description)
@@ -1095,6 +1110,15 @@ localisation:
         modifiers:
           name: &c&lModifiers
           lore: \n&7Pick modifiers for your run\n\n&8Right-click to open
+        music:
+          enabled:
+            name: &d&lLobby music
+            lore: \n&7Background music in the lobby\n&7Now: &aon\n\n&8Right-click to turn off
+          disabled:
+            name: &7&lLobby music
+            lore: \n&7Background music in the lobby\n&7Now: &coff\n\n&8Right-click to turn on
+          toggled_on: <i:music> &dLobby music is on
+          toggled_off: <i:music> &7Lobby music is off
     command:
       tptoggle:
         usage: &cUse: &f/tptoggle all&c, &ffriends &cor &fnone
@@ -1306,8 +1330,7 @@ localisation:
       timeout: &cTime is up
     level:
       textures:
-        custom: &a&l&nCustom textures
-        versions: &7Versions &f%versions% &7only
+        custom: <i:textures> &dcustom textures
         wrongversion: &cThis level can only be joined from version &f%versions%&c: it uses custom textures.
       track:
         none: None
@@ -1372,7 +1395,7 @@ localisation:
         entry: &8• &f%player% &8- %status%
     scoreboard:
       idle:
-        moderation: &fLevels to review: &e%count% &7(/moder)
+        moderation: &fLevels to review: &#DDA8FF%count% &7(/moder)
     board:
       top:
         value:
@@ -1463,6 +1486,9 @@ localisation:
         chat:   &a&lDone.\n  &7The rules are the same on any level: do not let go of sprint,\n  &7jump only on the markers.\n\n  &8Level list: &f/play
     command:
       playersonly: &cFor players only.
+      lvltp:
+        only_editor: &cOnly in builder mode
+        no_finish: &cThe level has no finish yet
       help:
         header: &6&lParkourBeat &8- &7command list
         prefixnote: &8Any command also works with a prefix: &f/pb menu &8= &f/parkourbeat menu &8= &f/menu
@@ -1498,6 +1524,14 @@ localisation:
         edit:
           args: [level]
           description: Open the level editor
+        noclip:
+          description: Fly through blocks in the editor
+        lvlspawn:
+          description: Teleport to the level spawn
+        lvlfinish:
+          description: Teleport to the level finish
+        subtitles:
+          description: Turn song subtitles on or off
         delete:
           args: <level>
           description: Delete a level
@@ -3656,29 +3690,34 @@ localisation:
       idle:
         mapnone: &aСпавн
         nickname: &8◆ &#BDB8CCНикнейм: %rank% <v>&f%name%</v>
-        score: &8◆ &#BDB8CCОчков: &e%score%
-        accuracy: &8◆ &#BDB8CCТочность: &e%accuracy%%
-        maxcombo: &8◆ &#BDB8CCМакс. комбо: &ex%combo%
+        score: &8◆ &#BDB8CCОчков: &#DDA8FF%score%
+        accuracy: &8◆ &#BDB8CCТочность: &#DDA8FF%accuracy%%
+        maxcombo: &8◆ &#BDB8CCМакс. комбо: &#DDA8FFx%combo%
         map: &8◆ &#BDB8CCКарта: <v>%map%</v>
-        ping: &8◆ &#BDB8CCПинг: %ping%&r&7 мс
-        tps: &8◆ &#BDB8CCTPS: &a%tps%
+        ping: &8◆ &#BDB8CCПинг: %ping%
+        tps: &8◆ &#BDB8CCTPS: %tps%
         ip: &8◆ &#BDB8CCIP: <g:accent>parkourbeat.com</g>
         tg: &8◆ &#BDB8CCTelegram: <g:#229ED9:#2AABEE>@parkourbeat</g>
       play:
-        progress: &8◆ &#BDB8CCПрогресс: &e%progress%%
-        time: &8◆ &#BDB8CCВремя: &e%time%
-        accuracy: &8◆ &#BDB8CCТочность: &e%accuracy%% &8· %grade%
-        combo: &8◆ &#BDB8CCКомбо: &ex%combo%
-        coins: &8◆ &#BDB8CCМонетки: &e%coins%&7/&e%total%
-        attempt: &8◆ &#BDB8CCПопытка: &e#%attempt%
-        stars: &8◆ &#BDB8CCЗвёзд: &e%stars%
-        score: &8◆ &#BDB8CCОчков: &e%score%
+        progress: &8◆ &#BDB8CCПрогресс: &#DDA8FF%progress%%
+        time: &8◆ &#BDB8CCВремя: &#DDA8FF%time%
+        accuracy: &8◆ &#BDB8CCТочность: &#DDA8FF%accuracy%% &8· %grade%
+        combo: &8◆ &#BDB8CCКомбо: &#DDA8FFx%combo%
+        coins: &8◆ &#BDB8CCМонетки: &#DDA8FF%coins%&7/&#DDA8FF%total%
+        attempt: &8◆ &#BDB8CCПопытка: &#DDA8FF#%attempt%
+        stars: &8◆ &#BDB8CCЗвёзд: &#DDA8FF%stars%
+        score: &8◆ &#BDB8CCОчков: &#DDA8FF%score%
         map: &8◆ &#BDB8CCКарта: <v>%map%</v>
-        ping: &8◆ &#BDB8CCПинг: %ping%&r&7 мс
-        tps: &8◆ &#BDB8CCTPS: &a%tps%
+        ping: &8◆ &#BDB8CCПинг: %ping%
+        tps: &8◆ &#BDB8CCTPS: %tps%
     tablist:
-      header: \n\n\n%logo%\n\n\n\n&8◇ &#BDB8CCКарта: <v>%map%</v>\n&8◇ &#BDB8CCТоп: %rank%\n&8◇ &#BDB8CCПинг: %ping%&r&7 мс &8│ &#BDB8CCTPS: &a%tps%\n
-      footer: \n&8◇ &#BDB8CCIP: <g:accent>parkourbeat.com</g>\n&8◇ &#BDB8CCДискорд: <g:#7FA6FF:#5865F2>dsc.gg/parkourbeat</g>\n&8◇ &#BDB8CCTelegram: <g:#229ED9:#2AABEE>@parkourbeat</g>
+      header: \n\n\n%logo%\n\n\n\n&f%chip%&#BDB8CCкарта <v>%map%</v> &8| &#BDB8CCтоп %rank% &8| &#BDB8CCпинг %ping%\n
+      footer: \n&f%chip%<g:accent>parkourbeat.com</g>\n\n&f%chip%<g:#7FA6FF:#5865F2>dsc.gg/parkourbeat</g> &8| <g:#229ED9:#2AABEE>@parkourbeat</g>
+    subtitles:
+      join: &8• &7На этом уровне есть субтитры, ты можешь выключить субтитры песен с помощью команды &e/subtitles &7или в настройках в меню
+      hover: &7Нажми, чтобы выключить субтитры
+      enabled: &aСубтитры песен включены
+      disabled: &7Субтитры песен выключены
     command:
       usage: Используйте
     level:
@@ -3821,7 +3860,7 @@ localisation:
         jumpcolor:
           name: &8◆ &6Цвет прыжков
           lore1: &7Цвет круга частиц триггера прыжка
-          lore2: &7Применяется к новым точкам трека
+          lore2: &7Перекрашивает весь путь, зоны цвета не трогает
           lore_left: &8ЛКМ - ввести HEX
           lore_right: &8ПКМ - сбросить (инверсия)
           reset: &aЦвет прыжков сброшен (инверсия цвета пути)
@@ -3879,7 +3918,7 @@ localisation:
           turnedoff: Бесконечный бег выключен
         particlecolor:
           name: &8◆ §6Цвет частиц
-          lore: §eИзменяет цвет частиц после\n§eдостижения определённой позиции.\n§eВам потребуется указать в чате\n§eHEX-цвет. Например: #FFCC66
+          lore: §eПерекрашивает весь путь из частиц,\n§eи старые точки тоже. Зоны цвета\n§eиз светового шоу не меняются.\n§eУкажи в чате HEX-цвет. Например: #FFCC66
           unavilable: Функция недоступна в данный момент
           timetochange: У вас есть 30 сек, чтобы указать в чате HEX-цвет. Например: #FFCC66\n[{"text":"Подобрать цвет можно "},{"text":"тут","underlined":true,"color":"white","clickEvent":{"action":"open_url","value":"https://google.com/search?q=hex+палитра"}},{"text":" (кликабельно)"}]\n
           timeout: Цвет не выбран
@@ -4034,7 +4073,7 @@ localisation:
           name: &8◆ §6Фидбек рейтинга
           lore: §eОценки игроков
       leveldetails:
-        title: §7Карта %level%
+        title: %level%
         stats:
           name: §bСтатистика
           lore: §7Лучшие прохождения этой карты
@@ -4460,6 +4499,16 @@ localisation:
       editor:
         test: §bПротестировать уровень
         parameters: §cПараметры уровня
+        noclip:
+          name: &8◆ &dNoClip
+          lore: &eПКМ &7- войти или выйти из NoClip
+          enabled: &dNoClip включён
+          disabled: &7NoClip выключен
+          only_editor: &cNoClip работает только в режиме строителя
+        tools:
+          dropped: &8• &7Получите инструменты строителя обратно с помощью команды &e/edit
+          dropped_hover: &7Нажмите, чтобы вернуть инструменты
+          restored: &8• &aИнструменты строителя возвращены
         points:
           item:
             name: &8◆ §6Путь (см. описание)
@@ -4743,6 +4792,15 @@ localisation:
         modifiers:
           name: &c&lМодификаторы
           lore: \n&7Выбор модификаторов для прохождения\n\n&8ПКМ чтобы открыть
+        music:
+          enabled:
+            name: &d&lМузыка в лобби
+            lore: \n&7Фоновая музыка в лобби\n&7Сейчас: &aвключена\n\n&8ПКМ чтобы выключить
+          disabled:
+            name: &7&lМузыка в лобби
+            lore: \n&7Фоновая музыка в лобби\n&7Сейчас: &cвыключена\n\n&8ПКМ чтобы включить
+          toggled_on: <i:music> &dМузыка в лобби включена
+          toggled_off: <i:music> &7Музыка в лобби выключена
     command:
       tptoggle:
         usage: &cИспользуйте: &f/tptoggle all&c, &ffriends &cили &fnone
@@ -4954,8 +5012,7 @@ localisation:
       timeout: &cВремя вышло
     level:
       textures:
-        custom: &a&l&nСвои текстуры
-        versions: &7Только версии &f%versions%
+        custom: <i:textures> &dсвои текстуры
         wrongversion: &cНа этот уровень можно зайти только с версии &f%versions%&c: на нём свои текстуры.
       track:
         none: Отсутствует
@@ -5020,7 +5077,7 @@ localisation:
         entry: &8• &f%player% &8- %status%
     scoreboard:
       idle:
-        moderation: &fПроверить уровней: &e%count% &7(/moder)
+        moderation: &fПроверить уровней: &#DDA8FF%count% &7(/moder)
     board:
       top:
         value:
@@ -5111,6 +5168,9 @@ localisation:
         chat:   &a&lГотово.\n  &7Правила те же на любом уровне: бег не отпускать,\n  &7прыгать только на метках.\n\n  &8Список уровней: &f/play
     command:
       playersonly: &cТолько для игроков.
+      lvltp:
+        only_editor: &cТолько в режиме строителя
+        no_finish: &cУ уровня пока нет финиша
       help:
         header: &6&lParkourBeat &8- &7список команд
         prefixnote: &8Любую команду можно писать и с префиксом: &f/pb menu &8= &f/parkourbeat menu &8= &f/menu
@@ -5146,6 +5206,14 @@ localisation:
         edit:
           args: [уровень]
           description: Открыть редактор уровня
+        noclip:
+          description: Летать сквозь блоки в редакторе
+        lvlspawn:
+          description: Телепорт на спавн уровня
+        lvlfinish:
+          description: Телепорт на финиш уровня
+        subtitles:
+          description: Включить или выключить субтитры песен
         delete:
           args: <уровень>
           description: Удалить уровень

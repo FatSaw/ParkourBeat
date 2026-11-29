@@ -10,3 +10,8 @@ softdepend:
   - WorldEdit
   - FastAsyncWorldEdit
   - Essentials
+commands:
+  parkourbeat:
+    description: ParkourBeat
+    usage: /<command> [команда]
+    aliases: [pb]

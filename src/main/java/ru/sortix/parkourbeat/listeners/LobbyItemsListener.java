@@ -62,6 +62,21 @@ public final class LobbyItemsListener implements Listener {
             case MODIFIERS:
                 new ModifiersMenu(this.plugin, lang, player).open(player);
                 break;
+            case MUSIC: {
+                ru.sortix.parkourbeat.player.music.LobbyMusic music =
+                    this.plugin.get(ru.sortix.parkourbeat.player.music.LobbyMusic.class);
+                if (!music.toggle(player)) break; // слишком часто
+                boolean on = music.isEnabled(player);
+                // Предмет в руке меняем уже после события клика, а не посреди него.
+                this.plugin.getServer().getScheduler().runTask(this.plugin, () -> {
+                    if (!player.isOnline()) return;
+                    this.lobbyItems.refreshMusic(player);
+                    player.sendActionBar(ru.sortix.parkourbeat.utils.lang.Lang.text(lang,
+                        on ? "item.lobby.music.toggled_on" : "item.lobby.music.toggled_off"));
+                    ru.sortix.parkourbeat.ui.UiSounds.toggle(player);
+                });
+                break;
+            }
         }
     }
 }

@@ -34,12 +34,38 @@ public final class LobbyItems implements PluginManager {
     public static final int MENU_SLOT = 3;
     public static final int PLAY_SLOT = 4;
     public static final int RECORDS_SLOT = 5;
+    public static final int MUSIC_SLOT = 7;
     public static final int MODIFIERS_SLOT = 8;
 
+    private final @NonNull ParkourBeat plugin;
     private final @NonNull NamespacedKey key;
 
     public LobbyItems(@NonNull ParkourBeat plugin) {
+        this.plugin = plugin;
         this.key = new NamespacedKey(plugin, "lobby_item");
+    }
+
+    private boolean musicOn(@NonNull Player player) {
+        try {
+            return this.plugin.get(ru.sortix.parkourbeat.player.music.LobbyMusic.class).isEnabled(player);
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    /** Кнопка музыки показывает то, что сейчас выбрано (включена / выключена). */
+    private boolean musicItemMatches(@NonNull Player player) {
+        ItemStack current = player.getInventory().getItem(MUSIC_SLOT);
+        if (getKind(current) != Kind.MUSIC) return false;
+        int want = (this.musicOn(player) ? ru.sortix.parkourbeat.ui.Icons.Hotbar.MUSIC_ON
+            : ru.sortix.parkourbeat.ui.Icons.Hotbar.MUSIC_OFF).modelData();
+        return current.getItemMeta().hasCustomModelData() && current.getItemMeta().getCustomModelData() == want;
+    }
+
+    /** Обновить кнопку музыки после переключения. */
+    public void refreshMusic(@NonNull Player player) {
+        if (getKind(player.getInventory().getItem(MUSIC_SLOT)) != Kind.MUSIC) return;
+        player.getInventory().setItem(MUSIC_SLOT, this.buildMusic(PlayerLang.of(player), this.musicOn(player)));
     }
 
     /**
@@ -50,7 +76,8 @@ public final class LobbyItems implements PluginManager {
         MENU,
         PLAY,
         RECORDS,
-        MODIFIERS
+        MODIFIERS,
+        MUSIC
     }
 
     @Nullable
@@ -76,6 +103,7 @@ public final class LobbyItems implements PluginManager {
         player.getInventory().setItem(PLAY_SLOT, buildPlay(lang));
         player.getInventory().setItem(RECORDS_SLOT, buildRecords(lang));
         player.getInventory().setItem(MODIFIERS_SLOT, buildModifiers(lang));
+        player.getInventory().setItem(MUSIC_SLOT, buildMusic(lang, this.musicOn(player)));
     }
 
     /**
@@ -97,7 +125,7 @@ public final class LobbyItems implements PluginManager {
      * Removes the three default items from the player's hotbar (used during an active run).
      */
     public void removeAll(@NonNull Player player) {
-        for (int slot : new int[]{STATS_SLOT, MENU_SLOT, PLAY_SLOT, RECORDS_SLOT, MODIFIERS_SLOT}) {
+        for (int slot : new int[]{STATS_SLOT, MENU_SLOT, PLAY_SLOT, RECORDS_SLOT, MUSIC_SLOT, MODIFIERS_SLOT}) {
             if (getKind(player.getInventory().getItem(slot)) != null) {
                 player.getInventory().setItem(slot, null);
             }
@@ -127,6 +155,9 @@ public final class LobbyItems implements PluginManager {
             }
             if (getKind(player.getInventory().getItem(MODIFIERS_SLOT)) != Kind.MODIFIERS) {
                 player.getInventory().setItem(MODIFIERS_SLOT, buildModifiers(lang));
+            }
+            if (!this.musicItemMatches(player)) {
+                player.getInventory().setItem(MUSIC_SLOT, buildMusic(lang, this.musicOn(player)));
             }
         } else {
             removeAll(player);
@@ -186,6 +217,20 @@ public final class LobbyItems implements PluginManager {
             meta.lore(Lang.lore(lang, "item.lobby.modifiers.lore"));
         });
         return this.tag(item, Kind.MODIFIERS);
+    }
+
+    @NonNull
+    private ItemStack buildMusic(String lang, boolean on) {
+        ru.sortix.parkourbeat.ui.Icons.Hotbar icon = on ? ru.sortix.parkourbeat.ui.Icons.Hotbar.MUSIC_ON
+            : ru.sortix.parkourbeat.ui.Icons.Hotbar.MUSIC_OFF;
+        String state = on ? "enabled" : "disabled";
+        ItemStack item = ItemUtils.modifyMeta(icon.item(), meta -> {
+            meta.displayName(ru.sortix.parkourbeat.ui.Icons.Icon.MUSIC.component()
+                .append(net.kyori.adventure.text.Component.text(" "))
+                .append(Lang.item(lang, "item.lobby.music." + state + ".name")));
+            meta.lore(Lang.lore(lang, "item.lobby.music." + state + ".lore"));
+        });
+        return this.tag(item, Kind.MUSIC);
     }
 
     @NonNull

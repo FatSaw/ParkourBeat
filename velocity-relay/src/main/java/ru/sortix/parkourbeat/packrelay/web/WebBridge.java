@@ -84,9 +84,11 @@ public final class WebBridge {
             String action = in.readUTF();
             switch (action) {
                 case "own":
+                    this.readLimit(in);
                     this.sendOwnedTracks(player);
                     return;
                 case "upload":
+                    this.readLimit(in);
                     this.issueUploadLink(player);
                     return;
                 case "delete":
@@ -116,6 +118,19 @@ public final class WebBridge {
         } catch (Exception e) {
             this.logger.warn("Unable to handle web bridge message", e);
         }
+    }
+
+    /**
+     * Лимит треков из config.yml ParkourBeat. Идёт необязательным int после действия:
+     * старый бэкенд его не шлёт, тогда остаётся значение из web.properties.
+     */
+    private void readLimit(DataInputStream in) throws java.io.IOException {
+        if (in.available() < 4) return;
+        int limit = in.readInt();
+        if (limit <= 0 || limit == this.config.maxTracksPerPlayer) return;
+        this.logger.info("Max tracks per player: {} -> {} (from ParkourBeat config)",
+            this.config.maxTracksPerPlayer, limit);
+        this.config.maxTracksPerPlayer = limit;
     }
 
     @Subscribe

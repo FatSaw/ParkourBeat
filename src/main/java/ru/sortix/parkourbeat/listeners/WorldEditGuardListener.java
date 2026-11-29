@@ -198,6 +198,7 @@ public class WorldEditGuardListener implements Listener {
         "replacenear", "snow", "thaw", "green", "ex", "extinguish", "butcher", "remove",
         "brush", "br", "mask", "gmask", "material", "mat", "range", "none", "naturalize",
         "up", "ascend", "descend", "ceil", "thru", "jumpto", "unstuck",
-        "limit", "timeout", "fast", "perf", "update", "world", "watchdog"
+        "limit", "timeout", "fast", "perf", "update", "world", "watchdog",
+        "gb", "gobrush", "b", "v", "vr", "vl", "p", "d", "u", "voxelsniper", "favs"
     );
 }

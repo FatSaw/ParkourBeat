@@ -57,6 +57,12 @@ public class WorldSettings {
 
     private final List<GlowingBarrier> glowingBarriers = new ArrayList<>();
 
+    /** Декор уровня: голограммы, растянутые блоки, мобы без ИИ (см. decor.DecorManager). */
+    private final List<ru.sortix.parkourbeat.decor.DecorObject> decor = new ArrayList<>();
+
+    /** Области //setlight: поправка света от -15 до +15, применяется к пакетам игрокам. */
+    private final List<ru.sortix.parkourbeat.light.LightZone> lightZones = new ArrayList<>();
+
     public WorldSettings(
         @NonNull World.Environment environment,
         @NonNull DirectionChecker.Direction direction,
@@ -259,6 +265,12 @@ public class WorldSettings {
         for (GlowingBarrier barrier : this.glowingBarriers) {
             result.glowingBarriers.add(barrier.copy());
         }
+        // Декор тоже переезжает: этот метод вызывается и при КАЖДОЙ загрузке уровня,
+        // без копии декор пропадал после перезахода.
+        for (ru.sortix.parkourbeat.decor.DecorObject object : this.decor) {
+            result.decor.add(object.copy());
+        }
+        result.lightZones.addAll(this.lightZones);
         return result;
     }
 }

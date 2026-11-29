@@ -698,10 +698,10 @@ public class DiggerGame {
                 this.player.getInventory().setHeldItemSlot(0);
             }
         } else {
-            // Слоты 0 и 4 - предметы редактора: выход из теста и создание маркера.
+            // Слоты 0 и 8 - предметы редактора: выход из теста и создание маркера.
             // Их трогать нельзя, иначе строитель не сможет ни выйти, ни отметить место.
             for (int slot = 1; slot < 9; slot++) {
-                if (slot == 4) continue;
+                if (slot == ru.sortix.parkourbeat.item.editor.type.CreateMarkerItem.SLOT) continue;
                 this.player.getInventory().setItem(slot, null);
             }
             this.player.getInventory().setItem(1, DiggerPickaxe.buildItem(this.currentPickaxe()));

@@ -39,9 +39,16 @@ public class EditorMainMenu extends ParkourBeatInventory implements EditLevelMen
     private int copyConfirmations = 0;
 
     public EditorMainMenu(@NonNull ParkourBeat plugin, String lang, @NonNull EditActivity activity) {
-        super(plugin, 6, lang, ru.sortix.parkourbeat.ui.Glyphs.menuTitle(ru.sortix.parkourbeat.ui.Glyphs.menuEditor(lang),
-            ru.sortix.parkourbeat.ui.Icons.Icon.PENCIL.component().append(net.kyori.adventure.text.Component.text(" "))
-                .append(LangOptions.inventory_editormain_title.getComponent(lang))));
+        this(plugin, lang, activity, null);
+    }
+
+    public EditorMainMenu(@NonNull ParkourBeat plugin, String lang, @NonNull EditActivity activity,
+                          @javax.annotation.Nullable Section section) {
+        super(plugin, 6, lang, ru.sortix.parkourbeat.ui.Glyphs.menuTitle(
+            ru.sortix.parkourbeat.ui.Glyphs.editorSection(resolveSection(activity, section).ordinal(), lang),
+            null, java.util.List.of()));
+        this.section = resolveSection(activity, section);
+        LAST_SECTION.put(activity.getPlayer().getUniqueId(), this.section);
         this.activity = activity;
         this.level = activity.getLevel();
 
@@ -298,7 +305,7 @@ public class EditorMainMenu extends ParkourBeatInventory implements EditLevelMen
                 lyricsCount > 0 ? ru.sortix.parkourbeat.ui.Icons.ButtonState.SELECTED : ru.sortix.parkourbeat.ui.Icons.ButtonState.NORMAL), meta -> {
             int set = ru.sortix.parkourbeat.ui.Glyphs.localeSet(lang);
             meta.displayName(ru.sortix.parkourbeat.utils.text.PbText.item("<i:chat> &f"
-                + (set == 1 ? "Lyrics show" : set == 2 ? "Шоу із субтитрів" : "Шоу из субтитров")));
+                + (set == 1 ? "Subtitles" : set == 2 ? "Субтитри" : "Субтитры")));
             meta.lore(java.util.List.of(ru.sortix.parkourbeat.utils.text.PbText.item("&7" + (set == 1
                     ? "Words fly in front of the player to the music"
                     : set == 2 ? "Слова вилітають перед гравцем під музику" : "Слова вылетают перед игроком под музыку")),
@@ -306,6 +313,145 @@ public class EditorMainMenu extends ParkourBeatInventory implements EditLevelMen
                     ? "&a" + lyricsCount + (set == 1 ? " lines" : " фраз")
                     : "&8" + (set == 1 ? "not uploaded" : set == 2 ? "не завантажено" : "не загружены"))));
         }), event -> new LyricsMenu(plugin, lang, activity).open(event.getPlayer()));
+
+        this.renderDecorRow();
+        this.renderFogButton();
+
+        this.ready = true;
+        this.render();
+    }
+
+    /**
+     * Секция «ДЕКОР» (ряд 4): готовые модели, редактор декора, голограмма, моб, размер игрока.
+     * Призрак на спавне и рамки зон у строителя есть всегда, без переключателей.
+     */
+    private void renderDecorRow() {
+        org.bukkit.entity.Player player = this.activity.getPlayer();
+        java.util.function.BiFunction<String, String[], java.util.List<net.kyori.adventure.text.Component>> lore = (first, rest) -> {
+            java.util.List<net.kyori.adventure.text.Component> lines = new java.util.ArrayList<>();
+            lines.add(PbText.item(first));
+            for (String line : rest) lines.add(PbText.item(line));
+            return lines;
+        };
+        ru.sortix.parkourbeat.ui.Icons.ButtonState normal = ru.sortix.parkourbeat.ui.Icons.ButtonState.NORMAL;
+        ru.sortix.parkourbeat.ui.Icons.ButtonState selected = ru.sortix.parkourbeat.ui.Icons.ButtonState.SELECTED;
+
+        this.setItem(39, ItemUtils.modifyMeta(ru.sortix.parkourbeat.ui.Icons.editor("models", normal), meta -> {
+            meta.displayName(PbText.item("<i:star> &6" + this.tr("Готовые модели", "Ready models", "Готові моделі")));
+            meta.lore(lore.apply("&7" + this.tr("модели и анимации с block-display.com", "models and animations from block-display.com", "моделі й анімації з block-display.com"), new String[]{
+                "&7" + this.tr("выбери на сайте, введи код, и модель", "pick one on the site, type the code, and the model", "вибери на сайті, введи код, і модель"),
+                "&7" + this.tr("встанет перед тобой одним целым", "appears in front of you as one piece", "стане перед тобою одним цілим"),
+                "", "<i:lmb> &7" + this.tr("открыть", "open", "відкрити")}));
+        }), event -> new ru.sortix.parkourbeat.decor.ModelsMenu(this.plugin, event.getPlayer()).open(event.getPlayer()));
+        this.setItem(40, ItemUtils.modifyMeta(ru.sortix.parkourbeat.ui.Icons.editor("decor", normal), meta -> {
+            meta.displayName(PbText.item("<i:cube> &f" + this.tr("Редактор декора", "Decor editor", "Редактор декору")));
+            meta.lore(lore.apply("&7" + this.tr("ставить блоки, растягивать, вращать, двигать", "place, stretch, rotate and move blocks", "ставити блоки, розтягувати, обертати, рухати"), new String[]{
+                "&7" + this.tr("кнопки вместо инвентаря, можно выбрать несколько", "buttons instead of the inventory, multi select", "кнопки замість інвентаря, можна вибрати кілька"),
+                "&7" + this.tr("инвентарь вернётся на выходе", "your inventory comes back on exit", "інвентар повернеться на виході"),
+                "", "<i:lmb> &7" + this.tr("открыть", "open", "відкрити")}));
+        }), event -> {
+            event.getPlayer().closeInventory();
+            this.plugin.get(ru.sortix.parkourbeat.decor.DecorEditMode.class).enter(event.getPlayer());
+        });
+        this.setItem(41, ItemUtils.modifyMeta(ru.sortix.parkourbeat.ui.Icons.editor("decortext", normal), meta -> {
+            meta.displayName(PbText.item("<i:chat> &f" + this.tr("Голограмма", "Hologram", "Голограма")));
+            meta.lore(lore.apply("&7" + this.tr("текст в мире: размеры, плашки, цвета", "text in the world: sizes, backgrounds, colors", "текст у світі: розміри, плашки, кольори"), new String[]{
+                "", "<i:lmb> &7" + this.tr("ввести текст в чат", "type the text in chat", "ввести текст у чат")}));
+        }), event -> this.askDecor(event.getPlayer(),
+            this.tr("Текст голограммы (\\n: новая строка):", "Hologram text (\\n: new line):", "Текст голограми (\\n: новий рядок):"),
+            text -> {
+                this.plugin.get(ru.sortix.parkourbeat.decor.DecorTools.class).createText(event.getPlayer(), text);
+                // Сразу в редактор декора: голограмма выбрана, её настройки в инвентаре (E).
+                this.plugin.get(ru.sortix.parkourbeat.decor.DecorEditMode.class).enter(event.getPlayer());
+            }, false));
+        this.setItem(42, ItemUtils.modifyMeta(ru.sortix.parkourbeat.ui.Icons.editor("mobs", normal), meta -> {
+            meta.displayName(PbText.item("<i:user> &f" + this.tr("Моб", "Mob", "Моб")));
+            meta.lore(lore.apply("&7" + this.tr("моб, лодка, вагонетка; работает и /summon", "mob, boat, minecart; /summon works too", "моб, човен, вагонетка; працює і /summon"), new String[]{
+                "", "<i:lmb> &7" + this.tr("ввести моба в чат", "type the mob in chat", "ввести моба в чат")}));
+        }), event -> this.askDecor(event.getPlayer(),
+            this.tr("Моб (pig, zombie, sniffer, camel...):", "Mob (pig, zombie, sniffer, camel...):", "Моб (pig, zombie, sniffer, camel...):"), mob -> {
+                if (ru.sortix.parkourbeat.decor.DecorPackets.mobType(mob.trim()) == null) throw new IllegalArgumentException(mob);
+                this.plugin.get(ru.sortix.parkourbeat.decor.DecorTools.class).createMob(event.getPlayer(), mob.trim(), event.getPlayer().getLocation());
+                this.plugin.get(ru.sortix.parkourbeat.decor.DecorEditMode.class).enter(event.getPlayer());
+            }, false));
+        ru.sortix.parkourbeat.decor.EditorPlayerScale scales = this.plugin.get(ru.sortix.parkourbeat.decor.EditorPlayerScale.class);
+        double scale = ru.sortix.parkourbeat.decor.EditorPlayerScale.clamp(this.getGameSettings().getPlayerScale());
+        boolean scaled = Math.abs(scale - 1.0D) > 1.0E-6;
+        this.setItem(43, ItemUtils.modifyMeta(ru.sortix.parkourbeat.ui.Icons.editor("ghost", scaled ? selected : normal), meta -> {
+            meta.displayName(PbText.item("<i:user> &f" + this.tr("Размер игрока", "Player size", "Розмір гравця")));
+            meta.lore(lore.apply("&7" + this.tr("сейчас: ", "now: ", "зараз: ") + "&f" + ru.sortix.parkourbeat.decor.DecorTools.fmt(scale), new String[]{
+                "&7" + this.tr("для всех на уровне: в игре, в тесте", "for everyone on the level: play, test", "для всіх на рівні: у грі, у тесті"),
+                "&7" + this.tr("и в редакторе. От 0.0625 до 16", "and the editor. From 0.0625 to 16", "і в редакторі. Від 0.0625 до 16"),
+                "", "<i:lmb> &7" + this.tr("ввести размер в чат", "type the size in chat", "ввести розмір у чат"),
+                "<i:rmb> &7" + this.tr("обычный размер", "normal size", "звичайний розмір")}));
+        }), event -> {
+            if (!event.isLeft()) {
+                this.getGameSettings().setPlayerScale(1.0D);
+                scales.refresh(this.level.getWorld());
+                new EditorMainMenu(this.plugin, this.lang, this.activity).open(event.getPlayer());
+                return;
+            }
+            this.askDecor(event.getPlayer(), this.tr("Размер игрока (например, 0.5 или 3):", "Player size (e.g. 0.5 or 3):", "Розмір гравця (наприклад, 0.5 або 3):"), input -> {
+                double value = Double.parseDouble(input.trim().replace(',', '.'));
+                if (Double.isNaN(value) || value <= 0) throw new IllegalArgumentException(input);
+                double applied = ru.sortix.parkourbeat.decor.EditorPlayerScale.clamp(value);
+                this.getGameSettings().setPlayerScale(applied);
+                scales.refresh(this.level.getWorld());
+                ru.sortix.parkourbeat.decor.Tr.msg(event.getPlayer(), "&fРазмер игрока на уровне: &e" + ru.sortix.parkourbeat.decor.DecorTools.fmt(applied),
+                    "&fPlayer size on this level: &e" + ru.sortix.parkourbeat.decor.DecorTools.fmt(applied),
+                    "&fРозмір гравця на рівні: &e" + ru.sortix.parkourbeat.decor.DecorTools.fmt(applied));
+            }, false);
+        });
+    }
+
+    /** Туман на весь уровень: последняя кнопка секции «Декор». */
+    private void renderFogButton() {
+        ru.sortix.parkourbeat.fog.LevelFog fog = this.level.getLightShow().getBaseFog();
+        this.setItem(44, ItemUtils.modifyMeta(ru.sortix.parkourbeat.ui.Icons.editor("fog",
+            fog != null ? ru.sortix.parkourbeat.ui.Icons.ButtonState.SELECTED : ru.sortix.parkourbeat.ui.Icons.ButtonState.NORMAL), meta -> {
+            meta.displayName(PbText.item("<i:eye> &f" + this.tr("Туман", "Fog", "Туман")));
+            java.util.List<net.kyori.adventure.text.Component> lore = new java.util.ArrayList<>();
+            lore.add(PbText.item("&7" + this.tr("цвет и дальность тумана на весь уровень", "fog color and distance for the whole level", "колір і відстань туману на весь рівень")));
+            lore.add(fog == null
+                ? PbText.item("&8" + this.tr("выключен", "off", "вимкнено"))
+                : PbText.item("&a" + fog.hex() + " &7" + ru.sortix.parkourbeat.fog.LevelFog.formatDistance(fog.getStart())
+                + ".." + ru.sortix.parkourbeat.fog.LevelFog.formatDistance(fog.getEnd()) + " " + this.tr("бл.", "bl.", "бл.")));
+            lore.add(net.kyori.adventure.text.Component.empty());
+            lore.add(PbText.item("<i:lmb> &7" + this.tr("открыть", "open", "відкрити")));
+            meta.lore(lore);
+        }), event -> new LevelFogMenu(this.plugin, this.lang, this.activity).open(event.getPlayer()));
+    }
+
+    @NonNull
+    private String tr(@NonNull String textRu, @NonNull String textEn, @NonNull String textUk) {
+        return ru.sortix.parkourbeat.decor.Tr.t(this.lang, textRu, textEn, textUk);
+    }
+
+    /** Ввод значения в чат для кнопок секции «ДЕКОР». */
+    private void askDecor(@NonNull org.bukkit.entity.Player player, @NonNull String prompt,
+                          @NonNull java.util.function.Consumer<String> apply) {
+        this.askDecor(player, prompt, apply, true);
+    }
+
+    private void askDecor(@NonNull org.bukkit.entity.Player player, @NonNull String prompt,
+                          @NonNull java.util.function.Consumer<String> apply, boolean decorHint) {
+        player.closeInventory();
+        PlayersInputManager input = this.plugin.get(PlayersInputManager.class);
+        if (input.isInputRequested(player)) return;
+        player.sendMessage(PbText.of("<i:cube> &f" + prompt));
+        input.requestChatInput(player, 20 * 30).thenAccept(message -> {
+            if (message == null) return;
+            this.plugin.getServer().getScheduler().runTask(this.plugin, () -> {
+                try {
+                    apply.accept(message);
+                    if (decorHint) ru.sortix.parkourbeat.decor.Tr.msg(player, "&fГотово. Двигать и настраивать: редактор декора (кнопка с тыквой).",
+                        "&fDone. Move and tweak it in the decor editor (the pumpkin button).",
+                        "&fГотово. Рухати й налаштовувати: редактор декору (кнопка з гарбузом).");
+                } catch (Exception e) {
+                    ru.sortix.parkourbeat.decor.Tr.msg(player, "&cНе получилось: &f" + message, "&cFailed: &f" + message, "&cНе вийшло: &f" + message);
+                }
+            });
+        });
     }
 
     /**
@@ -605,7 +751,7 @@ public class EditorMainMenu extends ParkourBeatInventory implements EditLevelMen
             return;
         }
 
-        ChatColorPalette.sendPalette(player);
+        ChatColorPalette.sendPalette(player, this.activity.getCurrentColor().asRGB());
 
         manager.requestChatInput(player, 20 * 30).thenAccept(message -> {
             if (message == null) {
@@ -621,7 +767,7 @@ public class EditorMainMenu extends ParkourBeatInventory implements EditLevelMen
                 player.sendMessage(LangOptions.inventory_editormain_particlecolor_invalidhex.getComponent(lang));
                 return;
             }
-            this.activity.setCurrentColor(color);
+            this.plugin.getServer().getScheduler().runTask(this.plugin, () -> this.activity.recolorPath(color));
             for(Component component : LangOptions.inventory_editormain_particlecolor_selectedcolor.getComponents(lang, new Placeholders("%color%", hex))) {
                 player.sendMessage(component);
             }
@@ -633,7 +779,7 @@ public class EditorMainMenu extends ParkourBeatInventory implements EditLevelMen
         player.closeInventory();
 
         if (!event.isLeft()) {
-            this.activity.setCurrentJumpColor(null);
+            this.activity.recolorJumps(null);
             player.sendMessage(Lang.item(this.lang, "inventory.editormain.jumpcolor.reset"));
             return;
         }
@@ -644,7 +790,7 @@ public class EditorMainMenu extends ParkourBeatInventory implements EditLevelMen
             return;
         }
 
-        ChatColorPalette.sendPalette(player);
+        ChatColorPalette.sendPalette(player, this.activity.getCurrentJumpColor() == null ? null : this.activity.getCurrentJumpColor().asRGB());
 
         manager.requestChatInput(player, 20 * 30).thenAccept(message -> {
             if (message == null) {
@@ -659,7 +805,7 @@ public class EditorMainMenu extends ParkourBeatInventory implements EditLevelMen
                 player.sendMessage(LangOptions.inventory_editormain_particlecolor_invalidhex.getComponent(lang));
                 return;
             }
-            this.activity.setCurrentJumpColor(color);
+            this.plugin.getServer().getScheduler().runTask(this.plugin, () -> this.activity.recolorJumps(color));
             player.sendMessage(PbText.of(Lang.raw(PlayerLang.of(player), "auto.editor_main_menu.select_jump_color.1") + hex.toUpperCase()));
         });
     }
@@ -949,7 +1095,9 @@ public class EditorMainMenu extends ParkourBeatInventory implements EditLevelMen
         "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvYTZlZjFjMjVmNTE2ZjJlN2Q2Zjc2Njc0MjBlMzNhZGNmM2NkZjkzOGNiMzdmOWE0MWE4YjM1ODY5ZjU2OWIifX19";
 
     private void setHeadsItem() {
-        this.setItem(3, 9,
+        // Раньше стояли в (3, 9): это тот же слот 26, куда переезжает «Цвет боссбара»,
+        // и головы его закрывали. Теперь - внизу посередине, между «выйти» и «удалить».
+        this.setItem(49,
             ItemUtils.modifyMeta(
                 ru.sortix.parkourbeat.inventory.Heads.getHeadByTextureData(HEADS_TEXTURE, true),
                 meta -> {
@@ -1177,76 +1325,260 @@ public class EditorMainMenu extends ParkourBeatInventory implements EditLevelMen
     }
 
     // ==================================================================== НОВЫЙ ВИД
-    // Логика меню не менялась: все кнопки ставятся старыми вызовами setItem(ряд, колонка, ...).
-    // Здесь они переезжают в новые места (секции фона menu_editor в РП) и получают иконки
-    // из РП вместо ванильных предметов. Название, описание и количество сохраняются,
-    // состояние (вкл/выкл) берётся из того, какой предмет был выбран раньше.
+    // Логика кнопок не менялась: все они ставятся старыми вызовами setItem(ряд, колонка, ...)
+    // и setItem(слот, ...). Здесь эти вызовы перехватываются: кнопка запоминается по
+    // имени и показывается на своей вкладке широкой клавишей (иконка + 3 прозрачных слота
+    // с той же подсказкой). Подписи клавиш нарисованы на фоне вкладки (РП, build_editor2.py).
     //
-    //   ВИД      частицы, цвет прыжков, музыка, световое шоу, текстуры, свечение
-    //   ТОЧКИ    старт, спавн, маркеры, чекпоинты, зоны падения, сброс точек
-    //   ПРАВИЛА  отталкивание, жёсткость, урон за бег, бесконечный бег, частицы/копатель/2D, боссбар
-    //   УРОВЕНЬ  приватность, соавторы, тип мира, копия, предпросмотр
-    //   [выйти]                                                    [удалить]
+    //   [X]   [Вид][Точки][Правила][Декор][Уровень]   [выйти]
+    //   ---------------- название вкладки ----------------
+    //   [кнопка 1]          [кнопка 2]
+    //   ...                 ... (до 4 рядов)
 
-    private static final java.util.Map<Integer, Object[]> LAYOUT = new java.util.HashMap<>();
+    public enum Section {VIEW, POINTS, RULES, DECOR, LEVEL}
 
-    private static void place(int oldRow, int oldColumn, int newSlot, String icon) {
-        LAYOUT.put(oldRow * 10 + oldColumn, new Object[]{newSlot, icon});
-    }
+    private static final java.util.Map<java.util.UUID, Section> LAST_SECTION = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static final String[][] SECTION_KEYS = {
+        {"particles", "jumpcolor", "song", "lightshow", "fog", "textures", "glow", "lyrics"},
+        {"start", "spawn", "markers", "checkpoints", "fallzones", "resetpoints"},
+        {"borderpush", "difficulty", "sprint", "infinite", "particledist", "bossbar"},
+        {"models", "decor", "decortext", "mobs", "ghost", "heads"},
+        {"privacy", "coeditors", "worldtype", "copy", "preview", "delete"}};
+
+    /** Полные названия кнопок для подсказок вкладок (ru, en, uk). */
+    private static final String[][][] SECTION_NAMES = {
+        {{"Частицы", "Particles", "Частинки"}, {"Цвет прыжков", "Jump color", "Колір стрибків"},
+            {"Музыка", "Music", "Музика"}, {"Световое шоу", "Light show", "Світлове шоу"},
+            {"Туман", "Fog", "Туман"}, {"Текстуры", "Textures", "Текстури"},
+            {"Свечение", "Glow", "Сяйво"}, {"Субтитры", "Subtitles", "Субтитри"}},
+        {{"Старт", "Start", "Старт"}, {"Спавн", "Spawn", "Спавн"}, {"Маркеры", "Markers", "Маркери"},
+            {"Чекпоинты", "Checkpoints", "Чекпоінти"}, {"Зоны падения", "Fall zones", "Зони падіння"},
+            {"Сброс точек", "Reset points", "Скидання точок"}},
+        {{"Отталкивание от границы", "Border push", "Відштовхування від межі"},
+            {"Жёсткость", "Strictness", "Жорсткість"}, {"Урон за бег", "Sprint damage", "Шкода за біг"},
+            {"Бесконечный бег", "Endless run", "Нескінченний біг"}, {"Дальность пути", "Path range", "Дальність шляху"},
+            {"Боссбар", "Boss bar", "Босбар"}},
+        {{"Готовые модели", "Ready models", "Готові моделі"}, {"Редактор", "Editor", "Редактор"},
+            {"Надписи", "Texts", "Написи"}, {"Мобы", "Mobs", "Моби"}, {"Призрак", "Ghost", "Привид"},
+            {"Головы", "Heads", "Голови"}},
+        {{"Доступ", "Access", "Доступ"}, {"Соавторы", "Co-editors", "Співавтори"},
+            {"Тип мира", "World type", "Тип світу"}, {"Копия уровня", "Level copy", "Копія рівня"},
+            {"Предпросмотр шоу", "Show preview", "Перегляд шоу"}, {"Удалить уровень", "Delete level", "Видалити рівень"}}};
+
+    private static final String[][] SECTION_TITLES = {
+        {"Вид", "View", "Вигляд"}, {"Точки", "Points", "Точки"}, {"Правила", "Rules", "Правила"},
+        {"Декор", "Decor", "Декор"}, {"Уровень", "Level", "Рівень"}};
+
+    /** Старое место кнопки (ряд*10+колонка) -> её имя. */
+    private static final java.util.Map<Integer, String> OLD_KEYS = new java.util.HashMap<>();
+    /** Старый прямой слот -> имя кнопки. */
+    private static final java.util.Map<Integer, String> RAW_KEYS = new java.util.HashMap<>();
 
     static {
-        place(2, 1, 3, "particles");   place(2, 2, 4, "jumpcolor");  place(2, 3, 5, "song");
-        place(2, 7, 6, "lightshow");   place(2, 6, 7, "textures");   place(3, 5, 8, "glow");
-        place(1, 5, 12, "start");      place(2, 5, 13, "spawn");     place(2, 4, 14, "markers");
-        place(3, 4, 15, "checkpoints"); place(2, 8, 16, "fallzones"); place(4, 3, 17, "resetpoints");
-        place(3, 1, 21, "borderpush"); place(3, 2, 22, "difficulty"); place(5, 2, 23, "sprint");
-        place(5, 4, 24, "infinite");   place(5, 3, 25, "particledist"); place(2, 9, 26, "bossbar");
-        place(3, 3, 30, "privacy");    place(3, 7, 31, "coeditors"); place(5, 6, 32, "worldtype");
-        place(5, 7, 33, "copy");       place(5, 5, 34, "preview");
-        place(4, 5, 45, "exit");       place(4, 7, 53, "delete");
+        String[][] old = {
+            {"2", "1", "particles"}, {"2", "2", "jumpcolor"}, {"2", "3", "song"}, {"2", "7", "lightshow"},
+            {"2", "6", "textures"}, {"3", "5", "glow"}, {"1", "5", "start"}, {"2", "5", "spawn"},
+            {"2", "4", "markers"}, {"3", "4", "checkpoints"}, {"2", "8", "fallzones"}, {"4", "3", "resetpoints"},
+            {"3", "1", "borderpush"}, {"3", "2", "difficulty"}, {"5", "2", "sprint"}, {"5", "4", "infinite"},
+            {"5", "3", "particledist"}, {"2", "9", "bossbar"}, {"3", "3", "privacy"}, {"3", "7", "coeditors"},
+            {"5", "6", "worldtype"}, {"5", "7", "copy"}, {"5", "5", "preview"}, {"4", "5", "exit"},
+            {"4", "7", "delete"}};
+        for (String[] e : old) OLD_KEYS.put(Integer.parseInt(e[0]) * 10 + Integer.parseInt(e[1]), e[2]);
+        RAW_KEYS.put(35, "lyrics");
+        RAW_KEYS.put(39, "models");
+        RAW_KEYS.put(40, "decor");
+        RAW_KEYS.put(41, "decortext");
+        RAW_KEYS.put(42, "mobs");
+        RAW_KEYS.put(43, "ghost");
+        RAW_KEYS.put(44, "fog");
+        RAW_KEYS.put(49, "heads");
+    }
+
+    private static final int[] TAB_SLOTS = {2, 3, 4, 5, 6};
+    private static final int CLOSE_SLOT = 0;
+    private static final int EXIT_SLOT = 8;
+    private static final int HEAD_HOVER_Y = 15;
+
+    private Section section;
+    private boolean ready = false;
+    private boolean placing = false;
+    private final java.util.Map<String, Object[]> staged = new java.util.HashMap<>();
+
+    @NonNull
+    private static Section resolveSection(@NonNull EditActivity activity, @javax.annotation.Nullable Section section) {
+        if (section != null) return section;
+        return LAST_SECTION.getOrDefault(activity.getPlayer().getUniqueId(), Section.VIEW);
     }
 
     @Override
     protected void setItem(int row, int column, @javax.annotation.Nullable org.bukkit.inventory.ItemStack stack,
                            @javax.annotation.Nullable java.util.function.Consumer<ClickEvent> action) {
-        Object[] target = LAYOUT.get(row * 10 + column);
-        if (target == null) {
+        String key = OLD_KEYS.get(row * 10 + column);
+        if (key == null || this.staged == null) {
             super.setItem(row, column, stack, action);
             return;
         }
-        super.setItem((Integer) target[0], restyle(stack, (String) target[1]), action);
+        this.stage(key, stack, action);
     }
 
-    @javax.annotation.Nullable
-    private static org.bukkit.inventory.ItemStack restyle(@javax.annotation.Nullable org.bukkit.inventory.ItemStack stack,
-                                                          @NonNull String icon) {
-        if (stack == null) return null;
-        org.bukkit.Material type = stack.getType();
-        String name = icon;
-        if (icon.equals("particledist")) {
-            if (type == org.bukkit.Material.NETHERITE_PICKAXE) name = "digger";
-            else if (type == org.bukkit.Material.REPEATING_COMMAND_BLOCK) name = "twod";
+    @Override
+    protected void setItem(int slotIndex, @javax.annotation.Nullable org.bukkit.inventory.ItemStack stack,
+                           @javax.annotation.Nullable java.util.function.Consumer<ClickEvent> action) {
+        if (this.placing || this.staged == null) {
+            super.setItem(slotIndex, stack, action);
+            return;
         }
-        ru.sortix.parkourbeat.ui.Icons.ButtonState state = ru.sortix.parkourbeat.ui.Icons.ButtonState.NORMAL;
-        switch (type) {
-            case ENDER_EYE: case GOLDEN_BOOTS: case IRON_BOOTS: case SLIME_BALL: case DIAMOND_SWORD: case LIME_BANNER:
-                state = ru.sortix.parkourbeat.ui.Icons.ButtonState.SELECTED;
-                break;
-            case GRAY_DYE:
-                if (icon.equals("copy")) state = ru.sortix.parkourbeat.ui.Icons.ButtonState.DISABLED;
-                break;
-            default:
-                break;
+        String key = RAW_KEYS.get(slotIndex);
+        if (key != null) {
+            this.stage(key, stack, action);
+            return;
         }
-        org.bukkit.inventory.ItemStack result = ru.sortix.parkourbeat.ui.Icons.editor(name, state);
-        org.bukkit.inventory.meta.ItemMeta source = stack.getItemMeta();
-        org.bukkit.inventory.meta.ItemMeta meta = result.getItemMeta();
+        super.setItem(slotIndex, stack, action);
+    }
+
+    private void stage(@NonNull String key, @javax.annotation.Nullable org.bukkit.inventory.ItemStack stack,
+                       @javax.annotation.Nullable java.util.function.Consumer<ClickEvent> action) {
+        if (stack == null) this.staged.remove(key);
+        else this.staged.put(key, new Object[]{stack, action});
+        if (this.ready) this.render();
+    }
+
+    private int langIndex() {
+        return ru.sortix.parkourbeat.ui.Glyphs.localeSet(this.lang);
+    }
+
+    /** Перерисовать окно: шапка, кнопки текущей вкладки, заголовок с накладками. */
+    private void render() {
+        this.placing = true;
+        try {
+            for (int slot = 0; slot < 54; slot++) super.setItem(slot, null, null);
+            this.renderHeader();
+            java.util.List<ru.sortix.parkourbeat.ui.Glyphs.TitleLabel> labels = new java.util.ArrayList<>();
+            String[] keys = SECTION_KEYS[this.section.ordinal()];
+            for (int index = 0; index < keys.length; index++) {
+                this.renderKey(keys[index], index, labels);
+            }
+            this.updateTitle(ru.sortix.parkourbeat.ui.Glyphs.menuTitle(
+                ru.sortix.parkourbeat.ui.Glyphs.editorSection(this.section.ordinal(), this.lang), null, labels));
+        } finally {
+            this.placing = false;
+        }
+    }
+
+    private void renderHeader() {
+        int li = this.langIndex();
+        super.setItem(CLOSE_SLOT, ru.sortix.parkourbeat.ui.Glyphs.withHoverRaw(
+            ItemUtils.modifyMeta(ru.sortix.parkourbeat.ui.Icons.empty(), meta ->
+                meta.displayName(PbText.item("&c" + new String[]{"Закрыть", "Close", "Закрити"}[li]))),
+            ru.sortix.parkourbeat.ui.Glyphs.HOVER_HEAD_KEY, 6, HEAD_HOVER_Y, 20), event -> event.getPlayer().closeInventory());
+
+        for (int tabIndex = 0; tabIndex < TAB_SLOTS.length; tabIndex++) {
+            final int i = tabIndex;
+            Section target = Section.values()[i];
+            boolean on = target == this.section;
+            java.util.List<Component> lore = new java.util.ArrayList<>();
+            for (String[] name : SECTION_NAMES[i]) lore.add(PbText.item("&7• &f" + name[li]));
+            org.bukkit.inventory.ItemStack tab = ItemUtils.modifyMeta(ru.sortix.parkourbeat.ui.Icons.empty(), meta -> {
+                meta.displayName(PbText.item("&d" + SECTION_TITLES[i][li]));
+                meta.lore(lore);
+            });
+            if (!on) {
+                tab = ru.sortix.parkourbeat.ui.Glyphs.withHoverRaw(tab, ru.sortix.parkourbeat.ui.Glyphs.HOVER_TAB,
+                    5 + 18 * TAB_SLOTS[i], HEAD_HOVER_Y, 22);
+            }
+            super.setItem(TAB_SLOTS[i], tab, event -> {
+                if (target == this.section) return;
+                this.section = target;
+                LAST_SECTION.put(event.getPlayer().getUniqueId(), target);
+                ru.sortix.parkourbeat.ui.UiSounds.click(event.getPlayer());
+                this.render();
+            });
+        }
+
+        Object[] exit = this.staged.get("exit");
+        if (exit != null) {
+            org.bukkit.inventory.ItemStack item = copyText((org.bukkit.inventory.ItemStack) exit[0],
+                ru.sortix.parkourbeat.ui.Icons.empty());
+            @SuppressWarnings("unchecked")
+            java.util.function.Consumer<ClickEvent> action = (java.util.function.Consumer<ClickEvent>) exit[1];
+            super.setItem(EXIT_SLOT, ru.sortix.parkourbeat.ui.Glyphs.withHoverRaw(item,
+                ru.sortix.parkourbeat.ui.Glyphs.HOVER_HEAD_KEY, 6 + 18 * EXIT_SLOT, HEAD_HOVER_Y, 20), action);
+        }
+    }
+
+    private void renderKey(@NonNull String key, int index,
+                           @NonNull java.util.List<ru.sortix.parkourbeat.ui.Glyphs.TitleLabel> labels) {
+        // две клавиши по 72 px: левая на слотах 0..3, правая на 5..8, слот 4 пустой
+        int column = index % 2 == 0 ? 0 : 5;
+        int row = 2 + index / 2;
+        int keyX = 7 + 18 * column;
+        int keyY = 18 + 18 * row + 1;
+        Object[] entry = this.staged.get(key);
+        if (entry == null) {
+            labels.add(new ru.sortix.parkourbeat.ui.Glyphs.TitleLabel(
+                ru.sortix.parkourbeat.ui.Glyphs.editorOff(index / 2), keyX, 72));
+            return;
+        }
+        org.bukkit.inventory.ItemStack stack = (org.bukkit.inventory.ItemStack) entry[0];
+        @SuppressWarnings("unchecked")
+        java.util.function.Consumer<ClickEvent> action = (java.util.function.Consumer<ClickEvent>) entry[1];
+
+        String iconName = key;
+        if (key.equals("particledist")) {
+            if (stack.getType() == org.bukkit.Material.NETHERITE_PICKAXE) iconName = "digger";
+            else if (stack.getType() == org.bukkit.Material.REPEATING_COMMAND_BLOCK) iconName = "twod";
+            if (!iconName.equals(key)) {
+                labels.add(new ru.sortix.parkourbeat.ui.Glyphs.TitleLabel(
+                    ru.sortix.parkourbeat.ui.Glyphs.editorAlt(iconName.equals("digger") ? 0 : 1, this.lang), keyX + 18, 54));
+            }
+        }
+        boolean selected = false;
+        boolean disabled = false;
+        ru.sortix.parkourbeat.ui.Icons.ButtonState state = ru.sortix.parkourbeat.ui.Icons.editorState(stack);
+        if (state != null) {
+            selected = state == ru.sortix.parkourbeat.ui.Icons.ButtonState.SELECTED;
+            disabled = state == ru.sortix.parkourbeat.ui.Icons.ButtonState.DISABLED;
+        } else {
+            switch (stack.getType()) {
+                case ENDER_EYE, GOLDEN_BOOTS, IRON_BOOTS, SLIME_BALL, DIAMOND_SWORD, LIME_BANNER -> selected = true;
+                case GRAY_DYE -> disabled = key.equals("copy");
+                default -> {
+                }
+            }
+        }
+
+        org.bukkit.inventory.ItemStack icon = copyText(stack, ru.sortix.parkourbeat.ui.Icons.editorBare(iconName, disabled));
+        icon.setAmount(Math.max(1, Math.min(64, stack.getAmount())));
+        if (selected) {
+            org.bukkit.inventory.meta.ItemMeta meta = icon.getItemMeta();
+            meta.addEnchant(org.bukkit.enchantments.Enchantment.DURABILITY, 1, true);
+            meta.addItemFlags(org.bukkit.inventory.ItemFlag.HIDE_ENCHANTS);
+            icon.setItemMeta(meta);
+        }
+        int hoverX = keyX - 1;
+        int hoverY = keyY - 1;
+        int base = row * 9 + column;
+        super.setItem(base, ru.sortix.parkourbeat.ui.Glyphs.withHoverRaw(icon,
+            ru.sortix.parkourbeat.ui.Glyphs.HOVER_WIDE_KEY, hoverX, hoverY, 74), action);
+        for (int k = 1; k < 4; k++) {
+            org.bukkit.inventory.ItemStack filler = copyText(stack, ru.sortix.parkourbeat.ui.Icons.empty());
+            super.setItem(base + k, ru.sortix.parkourbeat.ui.Glyphs.withHoverRaw(filler,
+                ru.sortix.parkourbeat.ui.Glyphs.HOVER_WIDE_KEY, hoverX, hoverY, 74), action);
+        }
+    }
+
+    /** Новый предмет с названием и описанием старого. */
+    @NonNull
+    private static org.bukkit.inventory.ItemStack copyText(@NonNull org.bukkit.inventory.ItemStack from,
+                                                           @NonNull org.bukkit.inventory.ItemStack to) {
+        org.bukkit.inventory.meta.ItemMeta source = from.getItemMeta();
+        org.bukkit.inventory.meta.ItemMeta meta = to.getItemMeta();
         if (source != null && meta != null) {
             if (source.hasDisplayName()) meta.displayName(source.displayName());
             if (source.hasLore()) meta.lore(source.lore());
-            result.setItemMeta(meta);
+            to.setItemMeta(meta);
         }
-        result.setAmount(Math.max(1, Math.min(64, stack.getAmount())));
-        return result;
+        return to;
     }
 }

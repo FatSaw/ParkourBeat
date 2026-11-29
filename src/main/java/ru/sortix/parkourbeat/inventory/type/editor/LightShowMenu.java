@@ -30,6 +30,21 @@ import java.util.List;
 
 import ru.sortix.parkourbeat.utils.text.PbText;
 public class LightShowMenu extends ParkourBeatInventory implements EditLevelMenu {
+    // Раскладка под фон ed_lightshowmenu (РП): кнопки стоят группами в ячейках.
+    // Ряды 2-3 - по три кнопки посередине (клетки 4-6), ряд 4 - как был (клетки 2-8),
+    // ряд 5 - сдвинут на клетку влево, чтобы начинаться ровно под рядом 4.
+    static {
+        layout(LightShowMenu.class, 2, 3, 12, null);
+        layout(LightShowMenu.class, 2, 5, 13, null);
+        layout(LightShowMenu.class, 2, 7, 14, null);
+        layout(LightShowMenu.class, 3, 3, 21, null);
+        layout(LightShowMenu.class, 3, 5, 22, null);
+        layout(LightShowMenu.class, 3, 7, 23, null);
+        for (int col = 3; col <= 8; col++) {
+            layout(LightShowMenu.class, 5, col, 36 + col - 2, null);
+        }
+    }
+
     private final @NonNull EditActivity activity;
     private final @NonNull Level level;
 
@@ -145,7 +160,7 @@ public class LightShowMenu extends ParkourBeatInventory implements EditLevelMenu
         }
 
         if (ru.sortix.parkourbeat.digger.DiggerManager.isDigger(this.level)) {
-            this.setItem(5, 3, ru.sortix.parkourbeat.item.ItemUtils.create(
+            this.setItem(5, 8, ru.sortix.parkourbeat.item.ItemUtils.create(
                     org.bukkit.Material.NETHERITE_PICKAXE, meta -> {
                         meta.displayName(ru.sortix.parkourbeat.utils.text.PbText.item("&5Кирки по таймкоду"));
                         java.util.List<net.kyori.adventure.text.Component> lore = new java.util.ArrayList<>();
@@ -155,6 +170,24 @@ public class LightShowMenu extends ParkourBeatInventory implements EditLevelMenu
                     }),
                 event -> new PickaxeCuesMenu(this.plugin, this.lang, this.activity).open(event.getPlayer()));
         }
+
+        this.setItem(5, 7, ItemUtils.create(Material.FIREWORK_STAR, meta -> {
+            meta.displayName(PbText.item("&f" + ru.sortix.parkourbeat.decor.Tr.t(this.lang, "Туман по таймкоду", "Fog by timecode", "Туман за таймкодом")));
+            meta.lore(List.of(
+                PbText.item("&7" + ru.sortix.parkourbeat.decor.Tr.t(this.lang, "сгустить, разогнать, перекрасить", "thicken, clear, recolor", "згустити, розігнати, перефарбувати")),
+                PbText.item("&7" + ru.sortix.parkourbeat.decor.Tr.t(this.lang, "туман на отрезке трека, плавно", "fog on a part of the track, smoothly", "туман на відрізку треку, плавно")),
+                PbText.item(""),
+                PbText.item("&7" + ru.sortix.parkourbeat.decor.Tr.t(this.lang, "всего: ", "total: ", "усього: ") + "&f" + this.getLightShow().getFogCuesAmount())));
+        }), event -> new FogCuesMenu(this.plugin, this.lang, this.activity).open(event.getPlayer()));
+
+        // вспышки экрана стоят перед «Порталами»; кирки копателя тогда в конце ряда
+        this.setItem(5, 3, ItemUtils.create(Material.WHITE_STAINED_GLASS_PANE, meta -> {
+            meta.displayName(PbText.item("&f" + ru.sortix.parkourbeat.decor.Tr.t(this.lang, "Вспышки экрана", "Screen flashes", "Спалахи екрана")));
+            meta.lore(List.of(
+                PbText.item("&7" + ru.sortix.parkourbeat.decor.Tr.t(this.lang, "Вспышки экрана любого цвета", "Screen flashes of any color", "Спалахи екрана будь-якого кольору")),
+                PbText.item(""),
+                PbText.item("&7" + ru.sortix.parkourbeat.decor.Tr.t(this.lang, "всего: ", "total: ", "усього: ") + "&f" + this.getLightShow().getScreenFlashesAmount())));
+        }), event -> new ScreenFlashesMenu(this.plugin, this.lang, this.activity).open(event.getPlayer()));
 
         this.setWonderEffectsItem();
         this.setLampShowItem();
@@ -385,7 +418,12 @@ public class LightShowMenu extends ParkourBeatInventory implements EditLevelMenu
                 this.activity.updateInventoriesOfAllEditors(LightShowMenu.class, LightShowMenu::updateItems);
                 new LightShowMenu(this.plugin, this.lang, this.activity).open(player);
             },
-            player -> new LightShowMenu(this.plugin, this.lang, this.activity).open(player)
+            player -> new LightShowMenu(this.plugin, this.lang, this.activity).open(player),
+            this.getLightShow().getBaseSkyLook(),
+            player -> new SkyLookMenu(this.plugin, this.lang, this.activity,
+                () -> this.getLightShow().getBaseSkyLook(),
+                look -> this.getLightShow().setBaseSkyLook(look),
+                back -> new LightShowMenu(this.plugin, this.lang, this.activity).open(back), false).open(player)
         ).open(event.getPlayer());
     }
 }

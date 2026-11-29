@@ -43,7 +43,25 @@ public class WorldEditAccessManager implements PluginManager {
      * every time the editing context is (re)entered; a previous grant is replaced.
      */
     public void grant(@NonNull Player player, int blockLimit) {
+        this.grant(player, String.valueOf(blockLimit));
+    }
+
+    /**
+     * Права строителя по его роли в уровне. Лимит FAWE берётся из config.yml:
+     * {@code worldedit.limit_owner} - владельцу и доверенным, {@code worldedit.limit_coeditor}
+     * - остальным соредакторам. Значение - имя группы из {@code limits} в конфиге FAWE,
+     * или {@code unlimited}: без лимита.
+     */
+    public void grantFor(@NonNull Player player, boolean ownerOrTrusted) {
+        String key = ownerOrTrusted ? "worldedit.limit_owner" : "worldedit.limit_coeditor";
+        String fallback = ownerOrTrusted ? "unlimited" : "5000";
+        this.grant(player, this.plugin.getConfig().getString(key, fallback));
+    }
+
+    private void grant(@NonNull Player player, @NonNull String limitGroup) {
         this.revoke(player);
+        String group = limitGroup.trim();
+        boolean unlimited = group.equalsIgnoreCase("unlimited") || group.equals("*") || group.equals("-1");
 
         PermissionAttachment attachment = player.addAttachment(this.plugin);
 
@@ -52,11 +70,36 @@ public class WorldEditAccessManager implements PluginManager {
         // does not depend on WorldEdit being installed.
         attachment.setPermission("essentials.give", true);
         attachment.setPermission("grim.disabled", true);
+        // У GrimAC право называется grim.exempt, и по умолчанию его нет даже у опки
+        // (default: false). Без него Grim глушил творческие действия строителя: предмет
+        // из меню креатива пропадал прямо с курсора. Выдаётся только на время редактора.
+        attachment.setPermission("grim.exempt", true);
         attachment.setPermission("essentials.give.item-all", true);
         attachment.setPermission("essentials.speed", true);
-        if (this.worldEditPresent && blockLimit > 0) {
-            attachment.setPermission("worldedit.limit." + blockLimit, true);
-            attachment.setPermission("fawe.limit." + blockLimit, true);
+
+        // Права для плагина goBrush
+        attachment.setPermission("gobrush.use", true);
+        attachment.setPermission("gobrush.export", true);
+
+        // Права для плагина FastAsyncVoxelSniper
+        attachment.setPermission("voxelsniper.sniper", true);
+        attachment.setPermission("voxelsniper.brush.*", true);
+        attachment.setPermission("favs.brush.*", true);
+        attachment.setPermission("favs.undo", true);
+        attachment.setPermission("favs.default", true);
+        attachment.setPermission("favs.performer", true);
+
+        if (this.worldEditPresent) {
+            if (unlimited) {
+                // FAWE: fawe.limit.unlimited (новые версии) и fawe.limit.* (старые) - без
+                // лимита вообще. WorldEdit без FAWE: worldedit.limit.unrestricted.
+                attachment.setPermission("fawe.limit.unlimited", true);
+                attachment.setPermission("fawe.limit.*", true);
+                attachment.setPermission("worldedit.limit.unrestricted", true);
+            } else if (!group.isEmpty()) {
+                attachment.setPermission("worldedit.limit." + group, true);
+                attachment.setPermission("fawe.limit." + group, true);
+            }
 
             // LuckPerms-friendly specific nodes fallback. 
             // In case LuckPerms improperly unpacks worldedit.* to Bukkit.

@@ -257,7 +257,17 @@ public final class MusicPackDispatcher implements Listener {
         return System.currentTimeMillis() - this.lastRelayMessageAt < RELAY_ALIVE_MS;
     }
 
+    /** Кому ещё интересен статус пака (музыка в лобби). Вызывается в основном потоке. */
+    public static volatile java.util.function.BiConsumer<UUID, String> STATUS_LISTENER;
+
     private void applyStatus(@NonNull UUID uuid, @NonNull String rawStatus) {
+        java.util.function.BiConsumer<UUID, String> listener = STATUS_LISTENER;
+        if (listener != null) {
+            try {
+                listener.accept(uuid, rawStatus);
+            } catch (Throwable ignored) {
+            }
+        }
         String status = rawStatus.toUpperCase(java.util.Locale.ROOT);
         if (status.equals("SUCCESSFUL")) status = "SUCCESSFULLY_LOADED";
         Pending request = this.pending.get(uuid);

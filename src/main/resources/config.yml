@@ -1,6 +1,3 @@
-#
-# The largest angle (in degrees) between where a player looks and the track direction before
-# the run fails. Higher = the player may look further sideways/back without failing. Default 100.
 lobby:
   spawn_pos:
     world: pb_lobby
@@ -16,8 +13,23 @@ all_levels:
   NEGATIVE_X:
     min_editable_point: -35000 0 0
     max_editable_point: 32 255 15
-backward_tolerance: 0.3
+
+# Наибольший угол (в градусах) между взглядом игрока и направлением трассы, после которого
+# забег проваливается. Больше - можно сильнее смотреть вбок и назад.
 max_look_angle: 145.0
+
+# Сколько блоков за тик можно сдвинуться назад вдоль трассы без провала.
+# Прощает дрожание позиции при беге вбок. 0 - строго, как в ванилле.
+backward_tolerance: 0.3
+
+# Автовыравнивание камеры при входе на уровень: игрок сразу смотрит вдоль трассы.
+# Переключается в игре командой /offautolook
+auto_look: true
+
+# Туман для клиентов 26.2 (через ViaVersion). false - выключить совсем.
+fog:
+  enabled: true
+
 two_d:
   cube_face: AUTO
   cube_yaw_offset: '0.0'
@@ -149,3 +161,16 @@ digger:
   beam_height: 6.0
   beam_on_perfect_only: false
   particle_density: 1.0
+
+# Лимиты WorldEdit/FAWE для строителей в редакторе уровня.
+# Значение: имя группы из раздела limits в конфиге FAWE, или unlimited (без лимита).
+worldedit:
+  # владельцу уровня и доверенным соредакторам
+  limit_owner: unlimited
+  # остальным соредакторам
+  limit_coeditor: "5000"
+
+# Сколько своих треков может залить один игрок. Правка применяется сразу,
+# перезапускать сервер и Velocity не нужно. 0 - лимит из web.properties на Velocity.
+own_tracks:
+  max_per_player: 8

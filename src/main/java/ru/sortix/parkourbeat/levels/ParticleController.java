@@ -151,6 +151,15 @@ public class ParticleController {
         // Мы удалили this.sortAlongLevel(built), который портил геометрию при 180-разворотах
         this.particlePoints.addAll(built);
 
+        try {
+            ru.sortix.parkourbeat.levels.Level filterLevel = this.colorCueLevel;
+            this.trailPath = ru.sortix.parkourbeat.path.TrailPath.build(waypoints,
+                location -> PortalPathFilter.isHidden(filterLevel, location));
+        } catch (Throwable t) {
+            this.trailPath = null;
+            this.plugin.getLogger().log(Level.WARNING, "Unable to build trail path", t);
+        }
+
         this.isLoaded = true;
         this.plugin.get(LevelsManager.class).addParticleController(this);
     }
@@ -208,6 +217,8 @@ public class ParticleController {
 
         // HIDDEN: своя дальность пути (одинаково на всех уровнях), иначе - дальность уровня.
         boolean hidden = this.hiddenViewers.contains(player);
+        // путь потоком trail рисует tickTrail; режим HIDDEN пока остаётся пылью
+        if (!hidden && this.usesTrail(player)) return;
         double viewSq = hidden ? HIDDEN_VIEW_DISTANCE * HIDDEN_VIEW_DISTANCE : this.viewDistanceSquared;
         int index = 0;
         int lastInRange = -1;
@@ -251,6 +262,63 @@ public class ParticleController {
             }
             index++;
         }
+    }
+
+    private volatile @Nullable ru.sortix.parkourbeat.path.TrailPath trailPath = null;
+
+    private boolean usesTrail(@NonNull Player player) {
+        return this.trailPath != null
+            && ru.sortix.parkourbeat.path.TrailPathSettings.isOn(player)
+            && ru.sortix.parkourbeat.path.TrailSender.connection(player) != null;
+    }
+
+    /** Путь потоком trail: зовётся каждый тик, струйки своей группы вылетают раз в 2 тика. */
+    public void tickTrail(int tick) {
+        ru.sortix.parkourbeat.path.TrailPath path = this.trailPath;
+        if (!this.isLoaded || path == null) return;
+        int group = tick & 1;
+        for (Player player : this.particleViewers) {
+            try {
+                if (!player.isOnline() || player.getWorld() != this.world) continue;
+                if (this.hiddenViewers.contains(player)) continue;
+                if (!ru.sortix.parkourbeat.path.TrailPathSettings.isOn(player)) continue;
+                com.viaversion.viaversion.api.connection.UserConnection connection =
+                    ru.sortix.parkourbeat.path.TrailSender.connection(player);
+                if (connection == null) continue;
+
+                Location at = player.getLocation();
+                ru.sortix.parkourbeat.activity.UserActivity activity =
+                    this.plugin.get(ru.sortix.parkourbeat.activity.ActivityManager.class).getActivity(player);
+                if (activity instanceof ru.sortix.parkourbeat.activity.type.ReplayActivity replayActivity) {
+                    at = replayActivity.getCurrentLocation();
+                }
+                double px = at.getX(), py = at.getY(), pz = at.getZ();
+                double viewSq = this.viewDistanceSquared;
+                Color pathColor = group == 0 ? this.easedColorFor(player, at) : this.peekEased(this.easedColors, player);
+                Color jumpColor = group == 0 ? this.easedJumpColorFor(player, at) : this.peekEased(this.easedJumpColors, player);
+                int pathRgb = pathColor == null ? -1 : pathColor.asRGB();
+                int jumpRgb = jumpColor == null ? -1 : jumpColor.asRGB();
+
+                for (ru.sortix.parkourbeat.path.TrailPath.Emission e : path.getEmissions()) {
+                    if (e.group != group) continue;
+                    double dx = e.x - px, dy = e.y - py, dz = e.z - pz;
+                    if (dx * dx + dy * dy + dz * dz > viewSq) continue;
+                    int rgb = e.jump ? (jumpRgb >= 0 ? jumpRgb : e.rgb) : (pathRgb >= 0 ? pathRgb : e.rgb);
+                    ru.sortix.parkourbeat.path.TrailSender.send(connection, e.x, e.y, e.z, e.tx, e.ty, e.tz, rgb, e.duration);
+                }
+            } catch (Exception e) {
+                if (System.currentTimeMillis() - LAST_STACK_PRINTED_AT > 5_000) {
+                    LAST_STACK_PRINTED_AT = System.currentTimeMillis();
+                    this.plugin.getLogger().log(Level.SEVERE, "Unable to tick trail path of " + player.getName(), e);
+                }
+            }
+        }
+    }
+
+    @Nullable
+    private Color peekEased(@NonNull java.util.Map<java.util.UUID, double[]> map, @NonNull Player player) {
+        double[] state = map.get(player.getUniqueId());
+        return state == null ? null : toColor(state);
     }
 
     public void setHiddenViewer(@NonNull Player player, boolean hidden) {

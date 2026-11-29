@@ -35,6 +35,8 @@ public class ScoreboardManager implements PluginManager, Listener {
     private static final net.kyori.adventure.text.format.TextColor RUNNING_COLOR_B =
         net.kyori.adventure.text.format.TextColor.color(232, 149, 245);
     private static final long BLINK_FRAME_MILLIS = 250L;
+    /** Метка плашки-строки таба (font/pb/sb_panel.png, вид 6) и откат её ширины. */
+    private static final String TAB_CHIP = "\uE0F6" + ru.sortix.parkourbeat.ui.Glyphs.space(-2);
 
     private final ParkourBeat plugin;
     private final ActivityManager activityManager;
@@ -240,8 +242,11 @@ public class ScoreboardManager implements PluginManager, Listener {
         if (activity instanceof EditActivity) {
             showLobbyItems = false;
         }
-        this.plugin.get(ru.sortix.parkourbeat.inventory.LobbyItems.class)
-            .sync(player, showLobbyItems);
+        // В редакторе декора (например, у админа на спавне) хотбар занят его кнопками.
+        if (!this.plugin.get(ru.sortix.parkourbeat.decor.DecorEditMode.class).isActive(player)) {
+            this.plugin.get(ru.sortix.parkourbeat.inventory.LobbyItems.class)
+                .sync(player, showLobbyItems);
+        }
 
         // 2D-забег: своё табло, потому что обычное живёт трекером попаданий,
         // а в 2D попаданий нет.
@@ -318,19 +323,32 @@ public class ScoreboardManager implements PluginManager, Listener {
             : net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
             .legacyAmpersand().serialize(level.getDisplayName());
 
-        Component footer = LangOptions.tablist_footer.getComponent(lang);
+        // %chip% - метка плашки-строки (шейдер РП рисует под строкой фон по центру экрана)
+        Placeholders chip = new Placeholders("%chip%", TAB_CHIP);
+        String footerText = LangOptions.tablist_footer.get(lang, chip);
+        Component footer = footerText == null ? LangOptions.tablist_footer.getComponent(lang, chip)
+            : ru.sortix.parkourbeat.utils.text.PbText.of(footerText);
         TabHeader tabHeader = new TabHeader(lang, new Placeholders[]{
             new Placeholders("%map%", mapName),
             new Placeholders("%rank%", playerRank),
-            new Placeholders("%ping%", ru.sortix.parkourbeat.stats.StatsFormat.ping(ping)),
-            new Placeholders("%tps%", String.valueOf(tps))
+            new Placeholders("%ping%", BasicScoreboard.pingValue(ping)),
+            new Placeholders("%tps%", String.valueOf(tps)),
+            chip
         }, footer);
         this.tabHeaders.put(player.getUniqueId(), tabHeader);
         Component header = tabHeader.header(ru.sortix.parkourbeat.ui.HudSettings.logo(player)
             ? ru.sortix.parkourbeat.ui.Glyphs.tabLogo(System.currentTimeMillis()) : ru.sortix.parkourbeat.ui.Glyphs.LOGO_TAB);
 
         player.sendPlayerListHeaderAndFooter(header, footer);
-        net.kyori.adventure.text.Component tabName = net.kyori.adventure.text.Component.empty()
+        net.kyori.adventure.text.Component tabName = net.kyori.adventure.text.Component.empty();
+        // Бейдж хэллоуинского ивента - как в чате, перед рангом (в табе без наведения).
+        if (this.plugin.get(ru.sortix.parkourbeat.event.HalloweenBadges.class).has(player.getUniqueId())) {
+            tabName = tabName.append(net.kyori.adventure.text.Component.text(
+                    ru.sortix.parkourbeat.event.HalloweenBadges.SYMBOL + " ", ru.sortix.parkourbeat.event.HalloweenBadges.COLOR)
+                .decoration(net.kyori.adventure.text.format.TextDecoration.BOLD, false)
+                .decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false));
+        }
+        tabName = tabName
             .append(PbText.of(playerRank + " "))
             .append(net.kyori.adventure.text.Component.text(player.getName(), net.kyori.adventure.text.format.NamedTextColor.WHITE)
                 .decoration(net.kyori.adventure.text.format.TextDecoration.BOLD, false)
@@ -353,6 +371,11 @@ public class ScoreboardManager implements PluginManager, Listener {
                 .decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false));
         }
 
+        // 2 px слева: тёмная плашка строки (шейдер РП) иначе вплотную к нику
+        tabName = net.kyori.adventure.text.Component.empty()
+            .append(ru.sortix.parkourbeat.ui.Glyphs.glyph(ru.sortix.parkourbeat.ui.Glyphs.space(2)))
+            .append(tabName)
+            .append(ru.sortix.parkourbeat.ui.Glyphs.glyph(ru.sortix.parkourbeat.ui.Glyphs.space(2)));
         player.playerListName(tabName);
     }
 

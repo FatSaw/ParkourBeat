@@ -64,7 +64,18 @@ public final class LyricsPlayer {
 
     public static void start(@NonNull Plugin plugin, @NonNull Player player, @NonNull List<LyricCue> cues, int styleIndex,
                              int reveal, @NonNull LongSupplier songTime, @NonNull BooleanSupplier playing) {
+        start(plugin, player, cues, styleIndex, reveal, -1, songTime, playing);
+    }
+
+    /**
+     * @param color свой цвет текста (0xRRGGBB) или -1 - цвет стиля
+     */
+    public static void start(@NonNull Plugin plugin, @NonNull Player player, @NonNull List<LyricCue> cues, int styleIndex,
+                             int reveal, int color, @NonNull LongSupplier songTime, @NonNull BooleanSupplier playing) {
         if (cues.isEmpty() || !PacketHologram.canShowTo(player)) return;
+        // Цвет-метка невидимых букв занят шейдером РП: такой цвет сдвигаем на единицу.
+        final TextColor custom = color < 0 ? null
+            : TextColor.color((color & 0xFFFFFF) == INVISIBLE.value() ? (color & 0xFFFFFF) ^ 1 : color & 0xFFFFFF);
         Style style = Style.values()[Math.max(0, Math.min(Style.values().length - 1, styleIndex))];
         new BukkitRunnable() {
             private int next = 0;
@@ -79,9 +90,17 @@ public final class LyricsPlayer {
                     return;
                 }
                 long now = songTime.getAsLong();
+                if (subtitlesHidden(plugin, player)) {
+                    // Игрок выключил субтитры (/subtitles или настройки): убрать всё, но не
+                    // останавливаться - включит обратно, и фразы пойдут с текущего места.
+                    for (Live l : this.live) l.holo.hide(player);
+                    this.live.clear();
+                    while (this.next < cues.size() && cues.get(this.next).start <= now + 25) this.next++;
+                    return;
+                }
                 while (this.next < cues.size() && cues.get(this.next).end < now) this.next++;
                 while (this.next < cues.size() && cues.get(this.next).start <= now + 25) {
-                    this.live.add(spawn(player, cues.get(this.next++), style, reveal, now));
+                    this.live.add(spawn(player, cues.get(this.next++), style, reveal, now, custom));
                 }
                 for (Iterator<Live> it = this.live.iterator(); it.hasNext(); ) {
                     Live l = it.next();
@@ -95,7 +114,7 @@ public final class LyricsPlayer {
                     int visible = visibleChars(l.cue, now, reveal);
                     if (visible != l.shown) {
                         l.shown = visible;
-                        l.holo.setText(render(l.cue.text, style, visible));
+                        l.holo.setText(render(l.cue.text, style, visible, custom));
                     }
                     if (l.age <= l.intro) {
                         // влёт по кадрам: каждый тик - следующая точка (клиент сглаживает за 2 тика)
@@ -120,11 +139,12 @@ public final class LyricsPlayer {
 
     /** Новая фраза: своё место относительно взгляда (случайный разброс) и откуда влетает. */
     @NonNull
-    private static Live spawn(@NonNull Player player, @NonNull LyricCue cue, @NonNull Style style, int reveal, long now) {
+    private static Live spawn(@NonNull Player player, @NonNull LyricCue cue, @NonNull Style style, int reveal, long now,
+                              TextColor custom) {
         ThreadLocalRandom r = ThreadLocalRandom.current();
-        float x = (float) r.nextDouble(-1.3, 1.3);
-        float y = (float) r.nextDouble(-0.35, 0.55);
-        float z = -(float) r.nextDouble(4.2, 5.4);
+        float x = (float) r.nextDouble(-2.0, 2.0);
+        float y = (float) r.nextDouble(-0.6, 0.85);
+        float z = -(float) r.nextDouble(3.8, 5.8);
         float scale = scale(style);
         float[] to = {x, y, z, scale};
         float[] from;
@@ -139,15 +159,25 @@ public final class LyricsPlayer {
         float[] drift = {(float) r.nextDouble(-0.2, 0.2), (float) r.nextDouble(0.06, 0.2)};
 
         int visible = visibleChars(cue, now, reveal);
-        PacketHologram holo = new PacketHologram(player.getEyeLocation(), render(cue.text, style, visible), from[3], background(style))
+        PacketHologram holo = new PacketHologram(player.getEyeLocation(), render(cue.text, style, visible, custom), from[3], background(style))
             .style(PacketHologram.BILLBOARD_VERTICAL, 0)
             .translation(from[0], from[1], from[2])
-            .seeThrough(true);
+            .seeThrough(true)
+            .fullBright();
         holo.show(player);
         holo.mount(player);
         Live l = new Live(cue, holo, from, to, drift, intro);
         l.shown = visible;
         return l;
+    }
+
+    private static boolean subtitlesHidden(@NonNull Plugin plugin, @NonNull Player player) {
+        if (!(plugin instanceof ru.sortix.parkourbeat.ParkourBeat pb)) return false;
+        try {
+            return pb.get(ru.sortix.parkourbeat.player.PlayerSettingsManager.class).areSubtitlesHidden(player.getUniqueId());
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     private static float lerp(float a, float b, double t) {
@@ -179,21 +209,26 @@ public final class LyricsPlayer {
 
     /** Строка целиком: напечатанная часть видна, остальное - невидимым цветом-меткой. */
     @NonNull
-    private static Component render(@NonNull String line, @NonNull Style style, int visible) {
-        Component shown = styled(Component.text(line.substring(0, visible)), style);
+    private static Component render(@NonNull String line, @NonNull Style style, int visible, TextColor custom) {
+        Component shown = styled(Component.text(line.substring(0, visible)), style, custom);
         if (visible >= line.length()) return shown;
-        Component hidden = styled(Component.text(line.substring(visible)), style).color(INVISIBLE);
+        Component hidden = styled(Component.text(line.substring(visible)), style, null).color(INVISIBLE);
         return Component.text().append(shown).append(hidden).build();
     }
 
     @NonNull
-    private static Component styled(@NonNull Component c, @NonNull Style style) {
+    private static Component styled(@NonNull Component c, @NonNull Style style, TextColor custom) {
         c = c.decoration(TextDecoration.ITALIC, false);
         switch (style) {
-            case POP: case ZOOM: return c.color(NamedTextColor.WHITE).decoration(TextDecoration.BOLD, true);
-            case NEON: return c.color(TextColor.color(0xF36BFF)).decoration(TextDecoration.BOLD, true);
-            default: return c.color(NamedTextColor.WHITE);
+            case POP: case ZOOM: return c.color(custom != null ? custom : NamedTextColor.WHITE).decoration(TextDecoration.BOLD, true);
+            case NEON: return c.color(custom != null ? custom : TextColor.color(0xF36BFF)).decoration(TextDecoration.BOLD, true);
+            default: return c.color(custom != null ? custom : NamedTextColor.WHITE);
         }
+    }
+
+    /** Цвет стиля по умолчанию (для подсказки в меню). */
+    public static int defaultColor(int styleIndex) {
+        return styleIndex == Style.NEON.ordinal() ? 0xF36BFF : 0xFFFFFF;
     }
 
     /** Итоговый масштаб: дальше чем раньше - поэтому крупнее, чтобы читалось. */
@@ -207,10 +242,7 @@ public final class LyricsPlayer {
     }
 
     private static int background(@NonNull Style style) {
-        switch (style) {
-            case NEON: return 0x80140620;
-            case POP: case ZOOM: return 0x00000000;
-            default: return 0x50140620;
-        }
+        // Без плашки: с полной яркостью она стала заметной тёмной подложкой.
+        return 0x00000000;
     }
 }

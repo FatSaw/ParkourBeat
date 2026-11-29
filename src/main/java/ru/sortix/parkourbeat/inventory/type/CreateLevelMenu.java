@@ -60,7 +60,8 @@ public class CreateLevelMenu extends ParkourBeatInventory {
     private static final SkyMode[] SKIES = {SkyMode.FULL, SkyMode.HALF};
     private static final Button[] WORLD_BUTTONS = {Button.WORLD_NORMAL, Button.WORLD_NETHER, Button.WORLD_END};
     private static final Button[] SKY_BUTTONS = {Button.SKY_FULL, Button.SKY_HALF};
-    private static final Button[] SIZE_BUTTONS = {Button.SIZE_1, Button.SIZE_2, Button.SIZE_3, Button.SIZE_4};
+    private static final Button[] SIZE_BUTTONS = {Button.SIZE_1, Button.SIZE_2, Button.SIZE_3, Button.SIZE_4, Button.SIZE_8};
+    private static final int[] SIZE_WIDTHS = {1, 2, 3, 4, 8};
     private static final int MAX_TITLE_NAME = 26;
 
     private final String levelName;
@@ -98,8 +99,9 @@ public class CreateLevelMenu extends ParkourBeatInventory {
         }
 
         for (int i = 0; i < SIZE_BUTTONS.length; i++) {
-            int width = i + 1;
-            this.put(ROW_SIZE, i, this.sizeItem(width), event -> this.selectWidth(event.getPlayer(), width));
+            int width = SIZE_WIDTHS[i];
+            Button button = SIZE_BUTTONS[i];
+            this.put(ROW_SIZE, i, this.sizeItem(width, button), event -> this.selectWidth(event.getPlayer(), width));
         }
 
         for (int i = 0; i < WORLDS.length; i++) {
@@ -218,15 +220,18 @@ public class CreateLevelMenu extends ParkourBeatInventory {
     private boolean widthAllowed(int width) {
         if (this.levelMode.isDuel()) return width == ru.sortix.parkourbeat.duel.DuelManager.DUEL_CHUNK_WIDTH;
         if (this.levelMode.isThreeSixty()) return width >= 1 && width <= 4;
+        // 8 чанков - обычный 3D (строится без шаблона, с площадкой 3x3 на спавне) и «Копатель»
+        // (он и так создаётся пустым, без шаблона).
+        if (width == 8) return this.levelMode == LevelMode.THREE_D || this.levelMode.isDigger();
         return width == 1 || width == 4;
     }
 
     @NonNull
-    private ItemStack sizeItem(int width) {
+    private ItemStack sizeItem(int width, @NonNull Button button) {
         boolean allowed = this.widthAllowed(width);
         ButtonState state = width == this.chunkWidth ? ButtonState.SELECTED
             : allowed ? ButtonState.NORMAL : ButtonState.DISABLED;
-        return ItemUtils.modifyMeta(SIZE_BUTTONS[width - 1].item(state), meta -> {
+        return ItemUtils.modifyMeta(button.item(state), meta -> {
             meta.displayName(PbText.item(head(state) + "&f" + width + " " + this.chunks(width)));
             List<Component> lore = new ArrayList<>();
             if (this.levelMode.isThreeSixty()) {
@@ -240,6 +245,9 @@ public class CreateLevelMenu extends ParkourBeatInventory {
             if (!allowed) {
                 lore.add(PbText.item("<i:lock> &8" + (this.levelMode.isDuel()
                     ? this.t("Дуэльная карта всегда 4 чанка", "Duel maps are always 4 chunks", "Дуельна карта завжди 4 чанки")
+                    : width == 8
+                    ? this.t("8 чанков только у обычного 3D и Копателя", "8 chunks are only for regular 3D and Digger",
+                    "8 чанків лише у звичайного 3D і Копача")
                     : this.t("У этого режима только 1 или 4 чанка", "This mode supports only 1 or 4 chunks",
                     "У цього режиму лише 1 або 4 чанки"))));
             } else {
@@ -395,7 +403,7 @@ public class CreateLevelMenu extends ParkourBeatInventory {
     private String chunks(int chunks) {
         int set = Glyphs.localeSet(this.lang);
         if (set == 1) return chunks == 1 ? "chunk" : "chunks";
-        if (set == 2) return chunks == 1 ? "чанк" : "чанки";
+        if (set == 2) return chunks == 1 ? "чанк" : (chunks < 5 ? "чанки" : "чанків");
         return chunks == 1 ? "чанк" : (chunks < 5 ? "чанка" : "чанков");
     }
 

@@ -37,12 +37,12 @@ public class TrackSlicerBridge implements PluginManager, PluginMessageListener {
     private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.legacyAmpersand();
 
     /**
-     * Разрешённые символы id плейлиста. Строка приходит по каналу плагин-сообщений и
-     * уходит прямо в файловый путь на прокси — всё, что похоже на обход каталога,
-     * отсекается здесь ещё до отправки и повторно на прокси.
+     * Разрешённые символы id плейлиста (тот же набор, что у загрузчика треков на прокси).
+     * Строка уходит в файловый путь на прокси, поэтому / \\ и ".." отсекаются здесь
+     * ещё до отправки и повторно на прокси.
      */
     private static final java.util.regex.Pattern SAFE_ID =
-        java.util.regex.Pattern.compile("^[\\p{L}\\p{N} _-]{1,80}$");
+        java.util.regex.Pattern.compile("^(?!\\.)(?!.*\\.\\.)[^\\p{Cntrl}/\\\\:*?\"<>|\u00A7]{1,80}$");
 
     /**
      * Ожидающий ответа заказ. Хранится не только время, но и КТО заказал и ЧТО именно:

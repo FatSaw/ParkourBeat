@@ -78,7 +78,11 @@ public final class GamesListener implements Listener {
             TextColor nameColor =
                 source.hasPermission(PermissionConstants.COLORED_CHAT) ? NamedTextColor.RED : NamedTextColor.WHITE;
             Component renderedMessage = ChatLinks.makeLinksClickable(message).color(NamedTextColor.WHITE);
-            return Component.empty()
+            Component halloween = GamesListener.this.plugin
+                .get(ru.sortix.parkourbeat.event.HalloweenBadges.class).badge(source.getUniqueId());
+            Component start = halloween == null ? Component.empty()
+                : Component.empty().append(halloween).append(Component.text(" ", NamedTextColor.WHITE));
+            return start
                 .append(rank)
                 .append(Component.text(" ", NamedTextColor.WHITE))
                 .append(sourceDisplayName.color(nameColor)
@@ -362,12 +366,8 @@ public final class GamesListener implements Listener {
      */
     public static boolean canJoinLevel(@NonNull Player player,
                                        @NonNull ru.sortix.parkourbeat.levels.settings.GameSettings settings) {
-        if (!settings.isCustomTextures()) return true;
-
-        ru.sortix.parkourbeat.levels.TextureVersionRange range = settings.getTextureVersionRange();
-        if (range == null) return true;
-
-        return range.accepts(player);
+        // Сервер работает с одной версией клиента: ограничений по версии для своих текстур нет.
+        return true;
     }
 
     private void notifyMissingPath(@NonNull Player player) {

@@ -90,7 +90,7 @@ public class ParticleColorMenu extends LightShowElementMenu<ParticleColorCue> {
             return;
         }
 
-        ChatColorPalette.sendPalette(player);
+        ChatColorPalette.sendPalette(player, this.element.getJumpColor());
 
         manager.requestChatInput(player, 20 * 30).thenAccept(message -> {
             if (message == null) {
@@ -125,7 +125,7 @@ public class ParticleColorMenu extends LightShowElementMenu<ParticleColorCue> {
             return;
         }
 
-        ChatColorPalette.sendPalette(player);
+        ChatColorPalette.sendPalette(player, this.element.getColor());
 
         manager.requestChatInput(player, 20 * 30).thenAccept(message -> {
             if (message == null) {

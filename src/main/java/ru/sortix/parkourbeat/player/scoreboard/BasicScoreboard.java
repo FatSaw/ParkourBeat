@@ -113,6 +113,7 @@ public class BasicScoreboard {
 
     @NonNull
     public BasicScoreboard setLines(@NonNull List<Component> lines) {
+        lines = panels(lines);
         int amountDelta = this.lines.size() - lines.size();
         if (amountDelta > 0) {
             for (int i = 0; i < amountDelta; i++) {
@@ -127,6 +128,102 @@ public class BasicScoreboard {
             this.lines.get(i).setText(lines.get(i));
         }
         return this;
+    }
+
+    // ---------------------------------------------------------------- плашки табло
+    // Ванильный фон табло шейдер в РП прячет (core/gui.vsh). Вместо него у каждой строки
+    // свой фон: невидимый символ-метка в начале строки, шейдер текста растягивает его
+    // до правого края экрана. Пустые строки (разделители) метки не получают - на их месте
+    // прозрачный зазор, и строки между разделителями выглядят отдельными плашками.
+    // Метка: верх плашки / середина / низ / одна строка - у верха и низа срезаны углы.
+    private static final char PANEL_TOP = '\uE0F0', PANEL_MID = '\uE0F1', PANEL_BOTTOM = '\uE0F2', PANEL_SINGLE = '\uE0F3';
+    /** Плашка адреса: тоньше обычной и на 3 px выше (ближе к плашке над ней). */
+    private static final char PANEL_SITE = '\uE0F5';
+    /** Метка шириной 1 px занимает 2 px - откатываемся, чтобы текст стоял где стоял. */
+    private static final String PANEL_BACK = ru.sortix.parkourbeat.ui.Glyphs.space(-2);
+    /**
+     * Отступы внутри плашки (как на референсе): заголовок - 6 px от края, строки под
+     * заголовком - 9 px (иконки чуть правее заголовка), без заголовка - 6 px.
+     * В конце строки +6 px: табло шире ровно настолько, и справа у самой длинной строки
+     * те же 6 px, что слева у заголовка. Фон начинается с метки, до края экрана 3 px.
+     */
+    private static final int PAD_HEADER = 6, PAD_BODY = 9, PAD_PLAIN = 6, PAD_RIGHT = 6;
+    private static final String HEADER_PREFIX = "\u2014 ";
+
+    /** Заголовок плашки: «— ПРОФИЛЬ» капителью, фирменным цветом. */
+    @NonNull
+    public static Component header(@Nullable String lang, @NonNull String inRu, @NonNull String inEn, @NonNull String inUk) {
+        int set = ru.sortix.parkourbeat.ui.Glyphs.localeSet(lang);
+        String text = set == 1 ? inEn : set == 2 ? inUk : inRu;
+        return ru.sortix.parkourbeat.utils.text.PbText.of("&#C77DFF&l" + HEADER_PREFIX
+            + ru.sortix.parkourbeat.ui.SmallCaps.convert(text.toLowerCase(java.util.Locale.ROOT)));
+    }
+
+    // ---------------------------------------------------------------- цвета чисел
+    /** Числа в табло - фирменным цветом, чуть светлее заголовка плашки (#C77DFF). */
+    public static final String VALUE = "&#DDA8FF";
+    private static final String[] RAMP = {"&#E6BCFF", "&#D29AF7", "&#B77BE3", "&#9A60C6", "&#7A4A9E"};
+
+    /** Пинг: чем хуже, тем темнее (тот же фиолетовый). Без «мс». */
+    @NonNull
+    public static String pingValue(int ping) {
+        int i = ping < 50 ? 0 : ping < 100 ? 1 : ping < 150 ? 2 : ping < 250 ? 3 : 4;
+        return RAMP[i] + ping;
+    }
+
+    /** TPS: 20 - светлый, чем ниже, тем темнее. */
+    @NonNull
+    public static String tpsValue(double tps) {
+        int i = tps >= 19.5 ? 0 : tps >= 18 ? 1 : tps >= 15 ? 2 : tps >= 10 ? 3 : 4;
+        return RAMP[i] + tps;
+    }
+
+    /** Картинка «PARKOURBEAT.COM» (font/pb/sb_ip.png, 85 px): шейдер ставит её по центру плашки. */
+    private static final char SITE_GLYPH = '\uE0F4';
+    private static final int SITE_WIDTH = 85;
+
+    /** Строка-плашка с адресом сервера по центру. Ставить между разделителями. */
+    @NonNull
+    public static Component site() {
+        // цвет 5C B9 + ширина картинки - по нему шейдер узнаёт надпись и центрирует
+        return Component.text(String.valueOf(SITE_GLYPH))
+            .color(net.kyori.adventure.text.format.TextColor.color(0x5C, 0xB9, SITE_WIDTH))
+            .decoration(net.kyori.adventure.text.format.TextDecoration.BOLD, false)
+            .decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false);
+    }
+
+    private static String plain(@Nullable Component line) {
+        return line == null ? "" : net.kyori.adventure.text.serializer.plain.PlainComponentSerializer.plain().serialize(line);
+    }
+
+    private static boolean isSeparator(@Nullable Component line) {
+        return plain(line).isBlank();
+    }
+
+    @NonNull
+    private static List<Component> panels(@NonNull List<Component> lines) {
+        List<Component> out = new ArrayList<>(lines.size());
+        boolean groupHasHeader = false;
+        for (int i = 0; i < lines.size(); i++) {
+            Component line = lines.get(i);
+            if (isSeparator(line)) {
+                out.add(line);
+                continue;
+            }
+            boolean first = i == 0 || isSeparator(lines.get(i - 1));
+            boolean last = i == lines.size() - 1 || isSeparator(lines.get(i + 1));
+            String text = plain(line);
+            boolean header = text.startsWith(HEADER_PREFIX);
+            if (first) groupHasHeader = header;
+            boolean site = text.indexOf(SITE_GLYPH) >= 0;
+            int pad = site ? 0 : header ? PAD_HEADER : groupHasHeader ? PAD_BODY : PAD_PLAIN;
+            char mark = site ? PANEL_SITE : first && last ? PANEL_SINGLE : first ? PANEL_TOP : last ? PANEL_BOTTOM : PANEL_MID;
+            out.add(Component.empty()
+                .append(ru.sortix.parkourbeat.ui.Glyphs.glyph(mark + PANEL_BACK + ru.sortix.parkourbeat.ui.Glyphs.space(pad)))
+                .append(line)
+                .append(ru.sortix.parkourbeat.ui.Glyphs.glyph(ru.sortix.parkourbeat.ui.Glyphs.space(PAD_RIGHT))));
+        }
+        return out;
     }
 
     @NonNull

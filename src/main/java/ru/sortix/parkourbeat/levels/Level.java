@@ -44,6 +44,7 @@ public class Level {
             : extendBack(
             widen(configured,
                 this.levelSettings.getGameSettings().getWidthInBlocks(),
+                this.levelSettings.getGameSettings().getAreaMinZ(),
                 this.levelSettings.getWorldSettings().getSpawn().toVector(),
                 direction),
             direction);
@@ -51,6 +52,25 @@ public class Level {
         // решается на этапе сборки списка частиц, а раньше уровень проставлялся уже ПОСЛЕ
         // первой сборки — и путь сквозь порталы оставался видимым до первой правки портала.
         this.levelSettings.getParticleController().setColorCueLevel(this);
+        if (this.levelSettings.getGameSettings().isDiggerLevel()) limitDiggerViewDistance(world);
+        ru.sortix.parkourbeat.light.LightZones.setWorldZones(world, this.levelSettings.getWorldSettings().getLightZones());
+    }
+
+    /** Прорисовка у «Копателя»: не дальше стольких чанков, даже если на сервере больше. */
+    public static final int DIGGER_VIEW_DISTANCE = 8;
+
+    /**
+     * У «Копателя» длинный коридор, который игрок сам прокапывает: дальние чанки там
+     * не нужны, а при большой прорисовке сервер шлёт их тысячами. У каждого уровня свой
+     * мир, поэтому прорисовка меняется только в мире этого уровня.
+     */
+    private static void limitDiggerViewDistance(@NonNull World world) {
+        try {
+            if (world.getViewDistance() > DIGGER_VIEW_DISTANCE) world.setViewDistance(DIGGER_VIEW_DISTANCE);
+            world.setNoTickViewDistance(DIGGER_VIEW_DISTANCE);
+        } catch (Throwable ignored) {
+            // Не Paper или старая сборка без этих настроек: остаётся серверная прорисовка.
+        }
     }
 
     /**
@@ -189,11 +209,27 @@ public class Level {
      * @param direction     ход уровня: от него зависит, где у площадки правая сторона
      */
     @NonNull
+    private static final int HUGE_MARGIN_FROM_BLOCKS = 8 * 16;
+    private static final int HUGE_MARGIN_BLOCKS = 4 * 16;
+
     private static Cuboid widen(@NonNull Cuboid base, int widthInBlocks,
+                                @javax.annotation.Nullable Integer areaMinZ,
                                 @NonNull org.bukkit.util.Vector spawn,
                                 @NonNull DirectionChecker.Direction direction) {
         org.bukkit.util.Vector min = base.getMin();
         org.bukkit.util.Vector max = base.getMax();
+
+        // Площадка с записанным началом (уровни на 8 чанков и всё, что меняло ширину
+        // через них): лежит ровно там, где записано, симметрично вокруг старой постройки.
+        if (areaMinZ != null) {
+            // У уровня на 8 чанков сверху ещё запас по 4 чанка с каждой стороны: строить
+            // можно и там, просто основная площадка - восемь чанков посередине.
+            int margin = widthInBlocks >= HUGE_MARGIN_FROM_BLOCKS ? HUGE_MARGIN_BLOCKS : 0;
+            return new Cuboid(
+                new org.bukkit.util.Vector(min.getX(), min.getY(), areaMinZ - margin),
+                new org.bukkit.util.Vector(max.getX(), max.getY(), areaMinZ + widthInBlocks - 1 + margin),
+                base.getWorld());
+        }
 
         int currentWidth = (int) (max.getZ() - min.getZ()) + 1;
         if (widthInBlocks <= currentWidth) return base;
