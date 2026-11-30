@@ -3,9 +3,9 @@ package ru.sortix.parkourbeat.packrelay;
 import java.nio.file.Path;
 import java.util.HashMap;
 
-import me.bomb.amusic.resourcepack.PackMergeEntry;
-import me.bomb.amusic.resourcepack.PackMergeEntryFile;
-import me.bomb.amusic.resourcepack.PackMergeSource;
+import me.bomb.amusic.resourcepack.packer.PackMergeEntry;
+import me.bomb.amusic.resourcepack.packer.PackMergeEntryFile;
+import me.bomb.amusic.resourcepack.packer.PackMergeSource;
 
 public final class PackMergeSourceMap implements PackMergeSource {
 

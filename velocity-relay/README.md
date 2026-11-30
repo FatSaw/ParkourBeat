@@ -1,11 +1,10 @@
-# ParkourBeatPackRelay
+# ParkourBeat Pack Relay - плагин для Velocity
 
-Плагин для Velocity. Делает доставку музыкальных ресурспаков AMusic предсказуемой.
+Отдаёт игрокам ресурспак слоями, режет треки AMusic, веб-страница загрузки (upload).
 
 ## Сборка
-
-    mvn -f velocity-relay/pom.xml package
-
+- `src/main/java/ru/sortix/parkourbeat/packrelay` - код
+- `pom.xml` - сборка Maven: `mvn clean package`
 Готовый `target/ParkourBeatPackRelay.jar` кладётся в `plugins/` **прокси**, не игрового сервера.
 
 ## Что делает

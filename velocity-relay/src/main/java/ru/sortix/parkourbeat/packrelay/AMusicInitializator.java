@@ -30,9 +30,9 @@ import me.bomb.amusic.config.Configuration;
 import me.bomb.amusic.hook.GeyserHook;
 import me.bomb.amusic.lang.LangLoader;
 import me.bomb.amusic.permission.AMusicPermission;
-import me.bomb.amusic.resourcepack.Data;
-import me.bomb.amusic.resourcepack.LocalSoundSource;
+import me.bomb.amusic.resourcepack.packer.ResourcepackCreator;
 import me.bomb.amusic.resourcepack.server.ResourceManager;
+import me.bomb.amusic.resourcepack.storage.Data;
 import me.bomb.amusic.tracker.PositionTracker;
 import me.bomb.amusic.util.AMusicLogger;
 import me.bomb.amusic.velocity.VelocityMessageSender;
@@ -49,30 +49,15 @@ public final class AMusicInitializator {
 
     public final AMusic amusic;
     public final PackMergeSourceMap packmergesource;
-    public final LocalSoundSource lczs;
+    public final ResourcepackCreator lczs;
     public final Data datamanager;
     public final String joinplaylist;
     private final ProxyServer server;
+	private final AMusicLogger logger;
 
     public AMusicInitializator(Object plugin, ProxyServer server, Logger logger, Path dataDirectory, boolean patchStrictAccess, boolean patchWaitAcception) {
         this.server = server;
-        me.bomb.amusic.util.Logger amusiclogger = new me.bomb.amusic.util.Logger() {
-            @Override
-            public void warn(String msg) {
-                logger.warn(msg);
-            }
-
-            @Override
-            public void info(String msg) {
-                logger.info(msg);
-            }
-
-            @Override
-            public void error(String msg) {
-                logger.error(msg);
-            }
-        };
-        AMusicLogger.setLogger(amusiclogger);
+        this.logger = new AMusicLogger();
         Path plugindir = dataDirectory.resolve("amusic"), mergezip = plugindir.resolve("resourcepack.zip"), configfile = plugindir.resolve("config.yml"), langfile = plugindir.resolve("lang.yml"), musicdir = plugindir.resolve("Music"), packeddir = plugindir.resolve("Packed");
         FileSystem fs = plugindir.getFileSystem();
         FileSystemProvider fsp = fs.provider();
@@ -109,18 +94,13 @@ public final class AMusicInitializator {
         ConcurrentHashMap<Object,InetAddress> playerips = sendpackstrictaccess ? new ConcurrentHashMap<Object,InetAddress>(16,0.75f,1) : null;
         // Паки слоями (клиенты 1.20.3+): базовый ставится один раз, пак уровня - поверх
         // и снимается отдельно. Старые клиенты - прежний VelocityPackSender.
-        PackSender packsender = new LayeredPackSender(server, new VelocityPackSender(server), this::coreSha1, logger);
-        LocalSoundSource lczs = new LocalSoundSource(musicdir, config.packsizelimit, config.packsizelimit, config.packthreadcoefficient, config.packthreadlimitcount);
+        PackSender packsender = new LayeredPackSender(server, config.sendpackhost, new VelocityPackSender(server, config.sendpackhost), this::coreSha1, logger);
+        ResourcepackCreator lczs = new ResourcepackCreator(musicdir, config.packsizelimit, config.packsizelimit, config.packthreadcoefficient, config.packthreadlimitcount);
         PositionTracker positiontracker = new PositionTracker(new VelocitySoundStarter(server), new VelocitySoundStopper(server));
-        ResourceManager resourcemanager = new ResourceManager(packsender, positiontracker, config.sendpackhost, config.packsizelimit, config.tokensalt, sendpackstrictaccess ? playerips.values() : null, config.sendpackifip, config.sendpackport, config.sendpackbacklog, config.sendpacktimeout, config.sendpackacceptthreads, config.sendpackexecutorsender, waitacceptioncount, config.waitacceptionwait, config.waitacceptionschedulerthreads);
+        ResourceManager resourcemanager = new ResourceManager(packsender, positiontracker, config.packsizelimit, config.tokensalt, sendpackstrictaccess ? playerips.values() : null, config.sendpackifip, config.sendpackport, config.sendpackbacklog, config.sendpacktimeout, config.sendpackacceptthreads, config.sendpackexecutorsender, waitacceptioncount, config.waitacceptionwait, config.waitacceptionschedulerthreads);
         PackMergeSourceMap packmergesource = new PackMergeSourceMap(mergezip, config.packsizelimit, config.joinplaylist);
-        Data datamanager = config.ramcache ? config.diskstore ? Data.getLocalCachedStorage(!config.processpack, lczs, packmergesource, packeddir) : Data.getRamStorage(!config.processpack, lczs, packmergesource) : config.diskstore ? Data.getLocalStorage(!config.processpack, lczs, packmergesource, packeddir) : Data.getNoStorage(!config.processpack, lczs, packmergesource);
-        LocalAMusic amusic;
-        if(config.connectuse) {
-            amusic = new ServerAMusic(amusiclogger, config.executor, lczs, positiontracker, resourcemanager, datamanager, config.connectifip, config.connectremoteip, config.connectport, config.connecttimeout, config.connectbacklog, config.connectserverfactory, config.serverexecutor);
-        } else {
-            amusic = new LocalAMusic(amusiclogger, config.executor, lczs, positiontracker, resourcemanager, datamanager);
-        }
+        Data datamanager = config.ramcache ? config.diskstore ? Data.getLocalCachedStorage(this.logger, !config.processpack, lczs, packmergesource, packeddir) : Data.getRamStorage(this.logger, !config.processpack, lczs, packmergesource) : config.diskstore ? Data.getLocalStorage(this.logger, !config.processpack, lczs, packmergesource, packeddir) : Data.getNoStorage(this.logger, !config.processpack, lczs, packmergesource);
+        LocalAMusic amusic = config.connectuse ? new ServerAMusic(this.logger, config.executor, lczs, positiontracker, resourcemanager, datamanager, config.connectifip, config.connectremoteip, config.connectport, config.connecttimeout, config.connectbacklog, config.connectserverfactory, config.serverexecutor, null) : new LocalAMusic(this.logger, config.executor, lczs, positiontracker, resourcemanager, datamanager);
         LangLoader lang = new LangLoader(langfile, "lang_rgb.yml", new VelocityMessageSender());
         final ConcurrentHashMap<UUID, EnumSet<AMusicPermission>> playerspermission = new ConcurrentHashMap<UUID, EnumSet<AMusicPermission>>();
         LoadmusicCommand loadmusic = null;
@@ -146,6 +126,22 @@ public final class AMusicInitializator {
         this.lczs = lczs;
         this.datamanager = datamanager;
         this.joinplaylist = config.joinplaylist;
+        this.logger.setLogger(new me.bomb.amusic.util.Logger() {
+			@Override
+			public void warn(String msg) {
+				logger.warn(msg);
+			}
+			
+			@Override
+			public void info(String msg) {
+				logger.info(msg);
+			}
+			
+			@Override
+			public void error(String msg) {
+				logger.error(msg);
+			}
+		});
 
         // Сразу при старте гарантируем, что кор-пак собран в Packed/
         String corePack = this.joinplaylist != null ? this.joinplaylist : "ParkourBeatCore";
@@ -156,7 +152,7 @@ public final class AMusicInitializator {
         GeyserHook geyser = null;
         try {
             geyser = new GeyserHook(this, amusic.datamanager);
-            AMusicLogger.info("Geyser hook loaded");
+            this.logger.info("Geyser hook loaded");
         } catch (NoClassDefFoundError e) {
         }
 
@@ -191,7 +187,7 @@ public final class AMusicInitializator {
     private byte[] coreSha1() {
         if (this.datamanager == null) return null;
         String corePack = this.joinplaylist != null ? this.joinplaylist : "ParkourBeatCore";
-        me.bomb.amusic.resourcepack.DataEntry entry = this.datamanager.getResourcepack(corePack);
+        me.bomb.amusic.resourcepack.storage.DataEntry entry = this.datamanager.getResourcepack(corePack);
         return entry == null || entry.info == null ? null : entry.info.sha1();
     }
 
@@ -293,7 +289,7 @@ public final class AMusicInitializator {
             if(this.login != null) this.eventmanager.unregisterListener(this.plugin, this.login);
             if(this.disconnect != null) this.eventmanager.unregisterListener(this.plugin, this.disconnect);
             if(this.resourcepackstatus != null) this.eventmanager.unregisterListener(this.plugin, this.resourcepackstatus);
-            this.eventmanager.unregisterListener(this.plugin, event);
+            this.eventmanager.unregisterListener(this.plugin, this);
             this.amusic.disable();
         }
 

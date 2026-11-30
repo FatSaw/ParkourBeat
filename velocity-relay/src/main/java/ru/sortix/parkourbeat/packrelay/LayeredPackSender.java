@@ -49,26 +49,44 @@ public final class LayeredPackSender implements PackSender {
     private static final Map<UUID, Boolean> LEVEL_LOADED = new ConcurrentHashMap<>();
 
     private final ProxyServer server;
+	private final int hostoff;
+	private final byte[] host;
     private final PackSender legacy;
     private final Supplier<byte[]> coreSha1;
     private final Logger logger;
 
-    public LayeredPackSender(ProxyServer server, PackSender legacy, Supplier<byte[]> coreSha1, Logger logger) {
+    public LayeredPackSender(ProxyServer server, String host, PackSender legacy, Supplier<byte[]> coreSha1, Logger logger) {
         this.server = server;
+        byte[] hostr, hostb = host.getBytes(StandardCharsets.UTF_8);
+		this.hostoff = hostb.length;
+		int i = this.hostoff + 40;
+		hostr = new byte[i];
+		hostr[--i] = 'p';
+		hostr[--i] = 'i';
+		hostr[--i] = 'z';
+		hostr[--i] = '.';
+		i-=36;
+		System.arraycopy(hostb, 0, hostr, 0, i);
+		this.host = hostr;
         this.legacy = legacy;
         this.coreSha1 = coreSha1;
         this.logger = logger;
     }
-
+    
     @Override
-    public void send(UUID uuid, String url, byte[] sha1) {
-        Optional<Player> found = uuid == null ? Optional.empty() : this.server.getPlayer(uuid);
+	public void send(UUID uuid, UUID resourcepackid, byte[] sha1) {
+    	Optional<Player> found = uuid == null ? Optional.empty() : this.server.getPlayer(uuid);
         if (found.isEmpty()) return;
         Player player = found.get();
         if (!ENABLED || player.getProtocolVersion().compareTo(ProtocolVersion.MINECRAFT_1_20_3) < 0) {
-            this.legacy.send(uuid, url, sha1);
+            this.legacy.send(uuid, resourcepackid, sha1);
             return;
         }
+        byte[] host = new byte[this.host.length];
+		System.arraycopy(this.host, 0, host, 0, this.host.length);
+		System.arraycopy(resourcepackid.toString().getBytes(StandardCharsets.US_ASCII), 0, host, this.hostoff, 36);
+		String url = new String(host, 0, host.length, StandardCharsets.UTF_8);
+		
         try {
             byte[] core = null;
             try {
@@ -99,9 +117,9 @@ public final class LayeredPackSender implements PackSender {
             this.logger.info("Packs: {} level layer sent", player.getUsername());
         } catch (Throwable t) {
             this.logger.warn("Layered pack send failed for {}, falling back", player.getUsername(), t);
-            this.legacy.send(uuid, url, sha1);
+            this.legacy.send(uuid, resourcepackid, sha1);
         }
-    }
+	}
 
     private void push(Player player, UUID id, String url, byte[] sha1) {
         String hash = sha1 == null ? "" : hex(sha1);

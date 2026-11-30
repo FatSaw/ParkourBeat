@@ -42,7 +42,7 @@
 		<dependency>
 			<groupId>com.github.FatSaw.AMusic</groupId>
 			<artifactId>amusic_velocity</artifactId>
-			<version>v0.20</version>
+			<version>v0.20_release</version>
 			<scope>compile</scope>
 		</dependency>
 	</dependencies>
