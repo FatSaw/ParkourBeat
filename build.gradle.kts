@@ -6,8 +6,6 @@ plugins {
     id("com.diffplug.spotless") version "6.25.0"
     id("com.github.johnrengelman.shadow") version "7.1.2"
     id("xyz.jpenilla.run-paper") version "2.3.1"
-    kotlin("jvm")
-    kotlin("plugin.lombok") version "2.4.0"
 }
 
 group = "me.bomb.parkourbeat"
@@ -26,13 +24,15 @@ repositories {
 }
 
 dependencies {
+    compileOnly("io.netty:netty-buffer:4.2.21.Final")
+    compileOnly("io.netty:netty-transport:4.2.21.Final")
     compileOnly("com.destroystokyo.paper:paper-api:1.16.5-R0.1-SNAPSHOT")
     compileOnly("com.grinderwolf:slimeworldmanager-api:2.2.1")
-    compileOnly("com.viaversion:viaversion-api:5.11.0")
-    compileOnly("com.viaversion:viaversion-common:5.11.0")
+    compileOnly("com.viaversion:viaversion-api:5.12.2")
+    compileOnly("com.viaversion:viaversion-common:5.12.2")
     compileOnly(files("run/plugins/ProtocolLib_5.3.0.jar"))
     compileOnly("com.github.XaviersDev:Lightshow-Plugin:2.5")
-    shadow("com.github.FatSaw.AMusic:amusic_bukkit:v0.19_release")
+    shadow("com.github.FatSaw.AMusic:amusic_bukkit:v0.20_release")
     shadow("dev.rollczi:litecommands-bukkit:3.4.0")
 
     annotationProcessor("org.projectlombok:lombok:1.18.30")
@@ -46,6 +46,7 @@ configurations {
 }
 
 java {
+    sourceCompatibility = JavaVersion.VERSION_16
 }
 
 tasks {
@@ -95,7 +96,4 @@ tasks {
 
 tasks.withType<ShadowJar> {
     archiveFileName.set("ParkourBeat.jar")
-}
-kotlin {
-    jvmToolchain(16)
 }

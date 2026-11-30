@@ -27,14 +27,13 @@ import me.bomb.amusic.bukkit.event.PlayerChangedWorldHandler;
 import me.bomb.amusic.bukkit.event.PlayerQuitHandler;
 import me.bomb.amusic.bukkit.event.PlayerResourcePackStatusHandler;
 import me.bomb.amusic.bukkit.event.PlayerRespawnHandler;
-import me.bomb.amusic.resourcepack.Data;
-import me.bomb.amusic.resourcepack.LocalSoundSource;
-import me.bomb.amusic.resourcepack.PackMergeEntryFile;
-import me.bomb.amusic.resourcepack.PackMergeSourceLocal;
 import me.bomb.amusic.permission.AMusicPermission;
+import me.bomb.amusic.resourcepack.packer.PackMergeEntryFile;
+import me.bomb.amusic.resourcepack.packer.PackMergeSourceLocal;
+import me.bomb.amusic.resourcepack.packer.ResourcepackCreator;
 import me.bomb.amusic.resourcepack.server.ResourceManager;
+import me.bomb.amusic.resourcepack.storage.Data;
 import me.bomb.amusic.util.AMusicLogger;
-import me.bomb.amusic.util.HexUtils;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
@@ -62,6 +61,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.net.InetAddress;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystem;
 import java.nio.file.Path;
 import java.nio.file.spi.FileSystemProvider;
@@ -75,7 +75,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
-import java.util.logging.Level;
 import java.util.logging.Logger;
 
 public class AMusicPlatform extends MusicPlatform {
@@ -92,7 +91,7 @@ public class AMusicPlatform extends MusicPlatform {
 
     private final ParkourBeat plugin;
 
-    private final Logger logger;
+    private final AMusicLogger logger;
     private final Server server;
 
     private final AMusic amusic;
@@ -131,26 +130,8 @@ public class AMusicPlatform extends MusicPlatform {
     public AMusicPlatform(ParkourBeat plugin) {
     	this.plugin = plugin;
         this.server = plugin.getServer();
-        this.logger = plugin.getLogger();
+        this.logger = new AMusicLogger();
         this.dispatcher = new MusicPackDispatcher(plugin);
-        me.bomb.amusic.util.Logger logger = new me.bomb.amusic.util.Logger() {
-            java.util.logging.Logger logger = AMusicPlatform.this.logger;
-            @Override
-            public void warn(String msg) {
-                logger.warning(msg);
-            }
-
-            @Override
-            public void info(String msg) {
-                logger.info(msg);
-            }
-
-            @Override
-            public void error(String msg) {
-                logger.severe(msg);
-            }
-        };
-        AMusicLogger.setLogger(logger);
 
         Path plugindir = plugin.getDataFolder().toPath().resolve("amusic"), configfile = plugindir.resolve("config.yml"), langfile = plugindir.resolve("lang.yml"), mergezip = plugindir.resolve("resourcepack.zip"), musicdir = plugindir.resolve("Music"), packeddir = plugindir.resolve("Packed");
         FileSystem fs = plugindir.getFileSystem();
@@ -171,16 +152,59 @@ public class AMusicPlatform extends MusicPlatform {
 		PlaymusicCommand playmusiccmd = null;
 		RepeatCommand repeatcmd = null;
 		if(config.use) {
-			try {
-				fsp.createDirectory(musicdir);
-			} catch (IOException e) {
-			}
-			try {
-				fsp.createDirectory(packeddir);
-			} catch (IOException e) {
-			}
 			this.usecmd = config.usecmd;
+			ConcurrentHashMap<UUID, EnumSet<AMusicPermission>> playerspermission = new ConcurrentHashMap<UUID, EnumSet<AMusicPermission>>();
+			PbPlayerJoinHandler playerjoin = null;
+			PlayerQuitHandler playerquit = null;
+			if(config.connectuse) {
+				this.playerips = null;
+				ClientAMusic amusic = new ClientAMusic(this.logger, config.connectifip, config.connectremoteip, config.connectport, config.connecttimeout, config.connectusecache, config.connectcachereusesocket, config.connectcachetimeoutfail, config.connectcachetimeoutsuccess, config.connectsocketfactory, config.executor, null);
+				this.amusic = amusic;
+				this.playerchangedworld = null;
+				this.playerrespawn = null;
+				this.playerresourcepackstatus = null;
+			} else {
+				try {
+					fsp.createDirectory(musicdir);
+				} catch (IOException e) {
+				}
+				try {
+					fsp.createDirectory(packeddir);
+				} catch (IOException e) {
+				}
+				AMusicUtils amusicutils = new AMusicUtils(plugin, config.sendpackhost);
+				playerips = config.sendpackstrictaccess ? new ConcurrentHashMap<Object,InetAddress>(16,0.75f,1) : null;
+				ResourcepackCreator lczs = new ResourcepackCreator(musicdir, config.packsizelimit, config.packsizelimit, config.packthreadcoefficient, config.packthreadlimitcount);
+				PositionTracker positiontracker = new PositionTracker(amusicutils, amusicutils);
+				ResourceManager resourcemanager = new ResourceManager(amusicutils, positiontracker, config.packsizelimit, config.tokensalt, config.sendpackstrictaccess ? playerips.values() : null, config.sendpackifip, config.sendpackport, config.sendpackbacklog, config.sendpacktimeout, config.sendpackacceptthreads, config.sendpackexecutorsender, config.waitacceptioncount, config.waitacceptionwait, config.waitacceptionschedulerthreads);
+				PackMergeSourceLocal packmergesource = new PackMergeSourceLocal(fsp.exists(mergezip) ? new PackMergeEntryFile(mergezip, config.packsizelimit) : null, musicdir, config.packsizelimit);
+				Data datamanager = config.ramcache ? config.diskstore ? Data.getLocalCachedStorage(this.logger, !config.processpack, lczs, packmergesource, packeddir) : Data.getRamStorage(this.logger, !config.processpack, lczs, packmergesource) : config.diskstore ? Data.getLocalStorage(this.logger, !config.processpack, lczs, packmergesource, packeddir) : Data.getNoStorage(this.logger, !config.processpack, lczs, packmergesource);
+				LocalAMusic amusic = new LocalAMusic(logger, config.executor, lczs, positiontracker, resourcemanager, datamanager);
+				this.amusic = amusic;
+				PlayerChangedWorldHandler playerchangedworld = null;
+				PlayerRespawnHandler playerrespawn = null;
+				PlayerResourcePackStatusHandler playerresourcepackstatus = null;
+				try {
+					playerchangedworld = new PlayerChangedWorldHandler(plugin, amusic.positiontracker);
+				} catch (NoClassDefFoundError e) {
+				}
+				try {
+					playerrespawn = new PlayerRespawnHandler(plugin, amusic.positiontracker);
+				} catch (NoClassDefFoundError e) {
+				}
+				if(config.waitacceptioncount != 0) {
+					try {
+						playerresourcepackstatus = new PlayerResourcePackStatusHandler(plugin, amusic.resourcemanager);
+					} catch (NoClassDefFoundError e) {
+					}
+				}
+				this.playerchangedworld = playerchangedworld;
+				this.playerrespawn = playerrespawn;
+				this.playerresourcepackstatus = playerresourcepackstatus;
+			}
 			if(this.usecmd) {
+				MessageSender messagesender = new SpigotMessageSender();
+				LangLoader lang = new LangLoader(langfile, "lang_rgb.yml", messagesender);
 				try {
 					{
 						PluginManager pluginmanager = server.getPluginManager();
@@ -202,62 +226,10 @@ public class AMusicPlatform extends MusicPlatform {
 				} catch (NoSuchFieldException | SecurityException | IllegalArgumentException | IllegalAccessException e1) {
 					e1.printStackTrace();
 				}
-				
-			}
-			MessageSender messagesender = new SpigotMessageSender();
-			LangLoader lang = new LangLoader(langfile, "lang_rgb.yml", messagesender);
-			ConcurrentHashMap<UUID, EnumSet<AMusicPermission>> playerspermission = new ConcurrentHashMap<UUID, EnumSet<AMusicPermission>>();
-			PbPlayerJoinHandler playerjoin = null;
-			PlayerQuitHandler playerquit = null;
-			if(config.connectuse) {
-				this.playerips = null;
-				ClientAMusic amusic = new ClientAMusic(logger, config.connectifip, config.connectremoteip, config.connectport, config.connecttimeout, config.connectcachetimeoutfail, config.connectcachetimeoutsuccess, config.connectsocketfactory, config.executor);
-				this.amusic = amusic;
-				this.playerchangedworld = null;
-				this.playerrespawn = null;
-				this.playerresourcepackstatus = null;
-				if(this.usecmd) {
-					SelectorProcessor selectorprocessor = new SelectorProcessor(server, new Random());
-					loadmusiccmd = new LoadmusicCommand(server, amusic, lang, playerspermission, selectorprocessor);
-					playmusiccmd = new PlaymusicCommand(server, amusic, lang, playerspermission, selectorprocessor);
-					repeatcmd = new RepeatCommand(server, amusic, lang, playerspermission, selectorprocessor);
-				}
-			} else {
-				AMusicUtils amusicutils = new AMusicUtils(plugin);
-				playerips = config.sendpackstrictaccess ? new ConcurrentHashMap<Object,InetAddress>(16,0.75f,1) : null;
-				LocalSoundSource lczs = new LocalSoundSource(musicdir, config.packsizelimit, config.packsizelimit, config.packthreadcoefficient, config.packthreadlimitcount);
-				PositionTracker positiontracker = new PositionTracker(amusicutils, amusicutils);
-				ResourceManager resourcemanager = new ResourceManager(amusicutils, positiontracker, config.sendpackhost, config.packsizelimit, config.tokensalt, config.sendpackstrictaccess ? playerips.values() : null, config.sendpackifip, config.sendpackport, config.sendpackbacklog, config.sendpacktimeout, config.sendpackserverfactory, config.sendpackacceptthreads, config.sendpackexecutorsender, config.waitacceptioncount, config.waitacceptionwait, config.waitacceptionschedulerthreads);
-				PackMergeSourceLocal packmergesource = new PackMergeSourceLocal(new PackMergeEntryFile(mergezip, config.packsizelimit), musicdir, config.packsizelimit);
-				Data datamanager = config.ramcache ? config.diskstore ? Data.getLocalCachedStorage(!config.processpack, lczs, packmergesource, packeddir) : Data.getRamStorage(!config.processpack, lczs, packmergesource) : config.diskstore ? Data.getLocalStorage(!config.processpack, lczs, packmergesource, packeddir) : Data.getNoStorage(!config.processpack, lczs, packmergesource);
-				LocalAMusic amusic = new LocalAMusic(logger, config.executor, lczs, positiontracker, resourcemanager, datamanager);
-				this.amusic = amusic;
-				if(this.usecmd) {
-					SelectorProcessor selectorprocessor = new SelectorProcessor(server, new Random());
-					loadmusiccmd = new LoadmusicCommand(server, amusic, lang, playerspermission, selectorprocessor);
-					playmusiccmd = new PlaymusicCommand(server, amusic, lang, playerspermission, selectorprocessor);
-					repeatcmd = new RepeatCommand(server, amusic, lang, playerspermission, selectorprocessor);
-				}
-				PlayerChangedWorldHandler playerchangedworld = null;
-				PlayerRespawnHandler playerrespawn = null;
-				PlayerResourcePackStatusHandler playerresourcepackstatus = null;
-				try {
-					playerchangedworld = new PlayerChangedWorldHandler(plugin, amusic.positiontracker);
-				} catch (NoClassDefFoundError e) {
-				}
-				try {
-					playerrespawn = new PlayerRespawnHandler(plugin, amusic.positiontracker);
-				} catch (NoClassDefFoundError e) {
-				}
-				if(config.waitacceptioncount != 0) {
-					try {
-						playerresourcepackstatus = new PlayerResourcePackStatusHandler(plugin, amusic.resourcemanager);
-					} catch (NoClassDefFoundError e) {
-					}
-				}
-				this.playerchangedworld = playerchangedworld;
-				this.playerrespawn = playerrespawn;
-				this.playerresourcepackstatus = playerresourcepackstatus;
+				SelectorProcessor selectorprocessor = new SelectorProcessor(server, new Random());
+				loadmusiccmd = new LoadmusicCommand(server, this.amusic, lang, playerspermission, selectorprocessor);
+				playmusiccmd = new PlaymusicCommand(server, this.amusic, lang, playerspermission, selectorprocessor);
+				repeatcmd = new RepeatCommand(server, this.amusic, lang, playerspermission, selectorprocessor);
 			}
 			try {
 				playerjoin = new PbPlayerJoinHandler(plugin, amusic, playerspermission, playerips, config.joinplaylist);
@@ -286,6 +258,23 @@ public class AMusicPlatform extends MusicPlatform {
 		this.loadmusiccmd = loadmusiccmd;
 		this.playmusiccmd = playmusiccmd;
 		this.repeatcmd = repeatcmd;
+		final Logger logger = plugin.getLogger();
+		this.logger.setLogger(new me.bomb.amusic.util.Logger() {
+			@Override
+			public void warn(String msg) {
+				logger.warning(msg);
+			}
+			
+			@Override
+			public void info(String msg) {
+				logger.info(msg);
+			}
+			
+			@Override
+			public void error(String msg) {
+				logger.severe(msg);
+			}
+		});
 	}
 
     @Override
@@ -410,13 +399,13 @@ public class AMusicPlatform extends MusicPlatform {
             try {
                 consumer.accept(value);
             } catch (Throwable t) {
-                this.logger.log(Level.SEVERE, "AMusic callback failed: " + what, t);
+                this.logger.error("AMusic callback failed: " + what + "\n" + t.getMessage());
             }
         };
         try {
             this.server.getScheduler().runTaskLater(this.plugin, () -> {
                 if (fired.get()) return;
-                this.logger.warning("AMusic did not answer in time: " + what + " (используем значение по умолчанию)");
+                this.logger.warn("AMusic did not answer in time: " + what + " (используем значение по умолчанию)");
                 once.accept(fallback);
             }, timeoutTicks);
         } catch (Throwable ignored) {
@@ -472,7 +461,7 @@ public class AMusicPlatform extends MusicPlatform {
         try {
         	this.amusic.getSourceResourcepackNameList(guardedPlaylists);
         } catch (Throwable t) {
-            this.logger.log(Level.SEVERE, "Unable to request playlists from AMusic", t);
+            this.logger.error("Unable to request playlists from AMusic\n" + t.getMessage());
             guardedPlaylists.accept(null);
         }
     }
@@ -503,7 +492,7 @@ public class AMusicPlatform extends MusicPlatform {
                 tracksConsumer.accept(null);
             }
         } catch (Throwable t) {
-            this.logger.log(Level.SEVERE, "Unable to load track \"" + trackId + "\" from AMusic", t);
+            this.logger.error("Unable to load track \"" + trackId + "\" from AMusic\n" + t.getMessage());
             tracksConsumer.accept(null);
         }
     }
@@ -532,7 +521,7 @@ public class AMusicPlatform extends MusicPlatform {
                 uuidsConsumer.accept(null);
             }
         } catch (Throwable t) {
-            this.logger.log(Level.SEVERE, "Unable to request loaded players from AMusic", t);
+            this.logger.error("Unable to request loaded players from AMusic\n" + t.getMessage());
             uuidsConsumer.accept(null);
         }
     }
@@ -556,7 +545,7 @@ public class AMusicPlatform extends MusicPlatform {
                 guarded.accept(false);
             }
         } catch (Throwable t) {
-            this.logger.log(Level.SEVERE, "Unable to repack track \"" + track.getId() + "\"", t);
+            this.logger.error("Unable to repack track \"" + track.getId() + "\"\n" + t.getMessage());
             guarded.accept(false);
         }
     }
@@ -723,7 +712,7 @@ public class AMusicPlatform extends MusicPlatform {
                                 return;
                             }
                             release.run();
-                            AMusicPlatform.this.logger.warning("AMusic не отправил пак \"" + trackId
+                            AMusicPlatform.this.logger.warn("AMusic не отправил пак \"" + trackId
                                 + "\" игроку " + player.getName() + ": " + status);
                             AMusicPlatform.this.dispatcher.abort(playeruuid, trackId,
                                 MusicPackDispatcher.Result.DISPATCH_ERROR);
@@ -811,7 +800,7 @@ public class AMusicPlatform extends MusicPlatform {
                 consumer.accept(null);
             }
         } catch (Throwable t) {
-            this.logger.log(Level.SEVERE, "Unable to get current pack name from AMusic", t);
+            this.logger.error("Unable to get current pack name from AMusic\n" + t.getMessage());
             consumer.accept(null);
         }
     }
@@ -880,10 +869,23 @@ public class AMusicPlatform extends MusicPlatform {
 
         private final ParkourBeat plugin;
         private final Server server;
+    	private final int hostoff;
+    	private final byte[] host;
 
-        protected AMusicUtils(ParkourBeat plugin) {
+        protected AMusicUtils(ParkourBeat plugin, String host) {
             this.plugin = plugin;
             this.server = plugin.getServer();
+            byte[] hostr, hostb = host.getBytes(StandardCharsets.UTF_8);
+    		this.hostoff = hostb.length;
+    		int i = this.hostoff + 40;
+    		hostr = new byte[i];
+    		hostr[--i] = 'p';
+    		hostr[--i] = 'i';
+    		hostr[--i] = 'z';
+    		hostr[--i] = '.';
+    		i-=36;
+    		System.arraycopy(hostb, 0, hostr, 0, i);
+    		this.host = hostr;
         }
 
         /**
@@ -904,17 +906,18 @@ public class AMusicPlatform extends MusicPlatform {
                 return volume;
             }
         }
-
+        
         @Override
-        public void send(UUID uuid, String url, byte[] sha1) {
-            if(uuid == null) {
-                return;
-            }
-            Player player = server.getPlayer(uuid);
-            if(player == null) {
-                return;
-            }
-            // ЕДИНСТВЕННОЕ МЕСТО, ОТКУДА УХОДЯТ ПАКИ.
+    	public void send(UUID uuid, UUID resourcepackid, byte[] sha1) {
+    		Player player;
+    		if(uuid == null || resourcepackid == null || sha1 == null || sha1.length != 20 || (player = server.getPlayer(uuid)) == null) {
+    			return;
+    		}
+    		byte[] host = new byte[this.host.length];
+    		System.arraycopy(this.host, 0, host, 0, this.host.length);
+    		System.arraycopy(resourcepackid.toString().getBytes(StandardCharsets.US_ASCII), 0, host, this.hostoff, 36);
+    		String url = new String(host, 0, host.length, StandardCharsets.UTF_8);
+    		// ЕДИНСТВЕННОЕ МЕСТО, ОТКУДА УХОДЯТ ПАКИ.
             //
             // С 1.20.3 клиент держит СТЕК ресурспаков, а setResourcePack только
             // добавляет пак сверху и ничего не снимает. Текстура берётся из самого
@@ -951,7 +954,7 @@ public class AMusicPlatform extends MusicPlatform {
             }
             clearResourcePacks(player, this.plugin);
             player.setResourcePack(url, sha1);
-        }
+    	}
 
         /** Базовый пак (лобби) - тот же трек, что шлют GamesListener и CustomTexturesManager. */
         private static final String CORE_TRACK = "ParkourBeatCore";
@@ -989,32 +992,26 @@ public class AMusicPlatform extends MusicPlatform {
                 }
             }
         }
-
+        
         @Override
-        public void startSound(UUID uuid, UUID soundhash, short id, byte part) {
-            if(uuid == null || soundhash == null) {
-                return;
-            }
-            String musicid = new StringBuilder(SOUND_PREFIX).append(soundhash.toString()).append(HexUtils.shortToHex(id)).append(HexUtils.byteToHex(part)).toString();
-            Player player = server.getPlayer(uuid);
-            if(player == null) {
-                return;
-            }
-            player.playSound(player.getLocation(), musicid, SoundCategory.VOICE, this.scaleVolume(uuid, 1.0f), 1.0f);
-        }
-
+    	public void startSound(UUID uuid, UUID soundhash) {
+    		if(uuid == null || soundhash == null) {
+    			return;
+    		}
+    		String musicid = SoundStarter.AMUSIC_SOUNDID_PREFIX.concat(soundhash.toString());
+    		Player player = server.getPlayer(uuid);
+    		player.playSound(player.getLocation(), musicid, SoundCategory.VOICE, 1.0f, 1.0f);
+    	}
+        
         @Override
-        public void stopSound(UUID uuid, UUID soundhash, short id, byte part) {
-            if(uuid == null) {
-                return;
-            }
-            String musicid = new StringBuilder(SOUND_PREFIX).append(soundhash.toString()).append(HexUtils.shortToHex(id)).append(HexUtils.byteToHex(part)).toString();
-            Player player = server.getPlayer(uuid);
-            if(player == null) {
-                return;
-            }
-            player.stopSound(musicid, SoundCategory.VOICE);
-        }
+    	public void stopSound(UUID uuid, UUID soundhash) {
+    		if(uuid == null) {
+    			return;
+    		}
+    		String musicid = SoundStopper.AMUSIC_SOUNDID_PREFIX.concat(soundhash.toString());
+    		Player player = server.getPlayer(uuid);
+    		player.stopSound(musicid, SoundCategory.VOICE);
+    	}
 
     }
 
